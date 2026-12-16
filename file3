@@ -1,0 +1,78 @@
+PURPOSE			
+Fast-track path for onboarding foundation models to the LiteLLM gateway. Models meeting ALL auto-approval criteria may be onboarded without case-by-case review. Everything else routes to Legal/Security review or is auto-blocked. DRAFT for Legal + Security sign-off; confirm model ID/region/GA at onboarding.			
+			
+SCOPE — internal use only, incl. coding			
+LLMHub / LiteLLM models are provisioned for INTERNAL DocuSign use only, including coding assistants and agents. NOT approved for customer-facing or production external-output use without a separate risk review.			
+Risk effect: internal-only scope materially lowers EXTERNAL-harm exposure (brand, public misinformation, deepfake). It does NOT remove agentic/tool-use, data-exfiltration, prompt-injection, or IP/OSS-license contamination risk — all live for coding. The register gates SUPPLY, not USE, except the use-case gates in 'USE-CASE GATES', which are answered at request intake; see also 'Ongoing Controls & Reviews'.			
+			
+AUTO-APPROVE — a model qualifies only if ALL FIVE tests pass			
+1. ORIGIN: developer NOT headquartered in the PRC (nor otherwise restricted).			
+2. DEPLOYMENT: natively supported with the cloud provider's SLA — Bedrock serverless; Azure 'Models sold directly by Azure'; Vertex first-party or partner/open MaaS. NOT self-managed Marketplace, Azure 'partners & community', or Vertex self-deploy.			
+3. LICENSE: Track A (proprietary commercial from an established provider under the cloud's enterprise terms + IP indemnity) OR Track B (open-weight under DocuSign Category-1 permissive: MIT, Apache 2.0, BSD, Boost, Zlib).			
+4. CAPABILITY: not a capability-specialised / dual-use variant. Cyber-offensive, bio/life-sciences, and dedicated high-autonomy agent models are carved OUT to Security + Legal review (e.g. Claude Mythos, GPT-5.6 Cyber, Gemini Cyber).			
+5. USE CASE & TERMS: no use-case gate is triggered at request intake (DocuSign customer data in the product; DocuSign employee restricted data), and the model developer's terms of service and the hyperscaler's terms of service are reviewed and linked. A triggered gate routes the request to manual review; see 'USE-CASE GATES'.			
+			
+SAFETY — TWO DISTINCT DIMENSIONS (new columns)			
+The register now separates safety into two columns, because a model can be strong on one and weak on the other:			
+(A) TRAINED-IN SAFETY (model-intrinsic): alignment baked in during training — RLHF, constitutional/safety fine-tuning, built-in refusals, and model-level safety classifiers shipped with the model. Frontier proprietary models (Claude, GPT, Gemini) are strong here; embeddings are N/A.			
+(B) RUNTIME GUARDRAILS (added by us): platform guardrails (Bedrock Guardrails / Azure Content Safety / Vertex filters) and/or LiteLLM gateway filtering, DLP and rate-limits that DocuSign applies at inference.			
+KEY CAVEAT for open weights: trained-in safety can be fine-tuned OUT of an open-weight model, so runtime guardrails are ESSENTIAL for open-weight models (gpt-oss, Phi, Mistral open, E5) regardless of their as-shipped alignment. Trained-in safety is never a substitute for runtime guardrails — apply both (defence-in-depth).			
+			
+RUNTIME GUARDRAIL SOURCE (column meaning)			
+'Native' = runtime guardrails provided by the model/platform and documented on the model card. Native does NOT mean on-by-default everywhere — enable/verify per app at the LiteLLM gateway.			
+'Add via LiteLLM' = no native content guardrail for that modality (most image/video/audio/embedding models); DocuSign must add filtering, DLP and rate-limiting at the gateway.			
+			
+ACCEPTABLE USE POLICY (AUP) column			
+Names the provider Acceptable/Prohibited Use policy governing the model, for Legal. Pull current AUP text at review (it changes and often gates the IP indemnity); AUP obligations flow to DocuSign's downstream/coding use and must be reflected in developer terms.			
+			
+LEGAL / SECURITY REVIEW — routed to review (not blocked) when			
+- Open-weight under a NON-Category-1 license (Llama Community, Gemma, NVIDIA OML, AI21 Jamba OML, Mistral MRL/MNPL, Stability Community).			
+- Deployment is a partner/community/marketplace or self-deploy tier WITHOUT the cloud provider's SLA.			
+- Capability carve-out: cyber-offensive, bio/life-sciences, or dedicated high-autonomy agent model.			
+- Restricted-origin derivation (e.g. Microsoft MAI-DS-R1, post-trained on DeepSeek-R1); or unverified license/AUP; or a modality with no native guardrail needing compensating controls.			
+			
+USE-CASE GATES — answered at request intake; routed to manual review (not blocked)			
+- TERMS OF SERVICE (every model): Legal reviews the terms of service for use of the model from the model developer AND the hyperscaler's terms of service; both links are recorded on the intake ticket. Hyperscaler terms: AWS Service Terms https://aws.amazon.com/service-terms/ ; Microsoft Product Terms for Online Services https://www.microsoft.com/licensing/terms/product/ForOnlineServices/all ; Google Cloud Service Specific Terms https://cloud.google.com/terms/service-terms . Model developer terms: link the developer's current terms of service at intake (AUP and license stay in their existing columns).			
+- CUSTOMER DATA: if the model processes DocuSign customer data in the product, Legal must manually review before onboarding or use.			
+- EMPLOYEE RESTRICTED DATA: if DocuSign employee restricted data is in scope, including health data and performance reviews, Legal must manually review before onboarding or use. No separate Privacy review is required (per discussion with the Legal Privacy team, 2026-12-08).			
+Intake questions on the request ticket: (1) Are the model developer's and the hyperscaler's terms of service linked? (2) Will the model process DocuSign customer data in the product? (3) Is DocuSign employee restricted data (health data, performance reviews) in scope? A 'yes' to (2) or (3) routes the request to the reviewers named above; the reviewer and decision are recorded on the ticket.			
+			
+BLOCKED — auto-blocked regardless of deployment, license, SLA, or capability			
+- ANY model whose developer is headquartered in the PRC. Overrides native support and SLA (DeepSeek & Kimi are 'sold directly by Azure' with a Microsoft SLA and permissive licenses — STILL blocked).			
+- In catalogue: DeepSeek, Alibaba/Qwen, Zhipu AI/Z.ai (GLM), Moonshot AI (Kimi), MiniMax. Watchlist: 01.AI (Yi), Baichuan, InternLM, Tencent (Hunyuan), ByteDance, iFlytek, SenseTime, StepFun.			
+			
+DocuSign OSS LICENSE CLASSIFICATION — reference (Cat 1 = Permissive / GO)			
+GO (Cat 1): MIT, Apache 2.0, BSD 2/3-Clause, Boost, Zlib/Libpng. GO* (Cat 2, internal only): LGPL, MPL 2.0, EPL, CDDL. CAUTION (Cat 3): as Cat 2 + Legal. STOP (Cat 4, prohibited): AGPL v3, SSPL, BSL, Elastic 2.0, Commons Clause, CC-BY-NC. Source: Product Legal Confluence (Prodleg, page 2679636533).			
+			
+GOVERNANCE FRAMEWORKS			
+ISO/IEC 42001:2023, NIST AI RMF 1.0, OWASP LLM Top 10 (2025), MITRE ATLAS. See 'Framework Mapping'. A model does not by itself 'comply with' ISO 42001 / NIST — compliance is a program property (gateway controls + platform guardrails + provider docs). Purpose-bound use is recorded via Ongoing Controls OC-10.			
+			
+CAPABILITY TIERS (T1 / T2 / T3) — replaces the binary capability flag			
+Dual-use is a spectrum, so capability is graded into three tiers rather than flagged yes/no. The tier drives the control level, not a blanket review.			
+T3 — capability-specialised dual-use (purpose-built cyber-offensive or bio/CBRN, e.g. Claude Mythos, GPT-5.6 Cyber, Gemini Cyber): HARD CARVE-OUT → Security + Legal review; not auto-approved.			
+T2 — general frontier models with latent dual-use (Claude, GPT, Gemini, Grok, capable open weights): STAY auto-approved but require ENHANCED runtime controls (logging, DLP, rate limits, RBAC, agentic constraints) — validated and evidenced by the LLM admin (see 'T2 Operational Validation & Evidence').			
+T1 — utility / narrow models (embeddings, transcription, image utilities, small models): standard controls.			
+Anchoring: tiers consume the model provider's own frontier-safety disclosures — Anthropic Responsible Scaling Policy (ASL), OpenAI Preparedness Framework, Google DeepMind Frontier Safety Framework, and EU AI Act GPAI 'systemic risk' (~10^25 FLOP). DocuSign does not reproduce provider capability evals; it maps to them. Re-tier on major version change (OC-2).			
+			
+AUP LINKS (for Legal spot-check)			
+The AUP column links directly to each provider's Acceptable/Prohibited Use policy for a one-click Legal spot-check (URLs verified 2026-09-22).			
+A few niche providers (TwelveLabs, NVIDIA, AI21, Black Forest Labs, Core42, NTT Data) are named without a link pending URL verification — Legal to locate current policy at review.			
+			
+AUTOMATION			
+The 'Ongoing Controls & Reviews' tab now records an automation level, the automated mechanism, and the residual human step per control.			
+Config-state assertions and canary tests (OC-2/3/5/9 and the technical half of OC-4/6/7/8) run unattended on the same harness as the T2 Validation tab — LiteLLM admin API + canary corpus on a schedule. A starter job (litellm_nightly_assertions.py) accompanies this workbook.			
+What stays human by design: no-train/residency contractual attestation (OC-4), capability tiering + high-impact human-in-the-loop (OC-7), use-scope/purpose declarations (OC-1/10), and sign-offs (OC-2/9).			
+			
+ZERO DATA RETENTION (ZDR)			
+The Auto-Approved tab records a ZDR confirmation & rationale per route, plus a linked admin-steps cell. Three postures:			
+AWS Bedrock — CONFIGURABLE, not automatic: set data_retention_mode=none (per-Region, account/project) to GUARANTEE ZDR and enforce via SCP; default/inherit may retain for AWS abuse detection and store=false alone is not ZDR. Certain newer Claude models (Fable 5 / Fable 5.1) REQUIRE aws_review (<=30-day AWS-boundary retention, reviewed by AWS, not shared with the provider); ZDR for them is per-model and managed by Anthropic. Cross-region inference stores retained data in the destination Region.			
+Azure (sold directly) — ACTION REQUIRED (highlighted amber): prompts/outputs are retained up to 30 days for abuse monitoring by default. ZDR requires Microsoft approval for Modified Abuse Monitoring (Limited Access) — managed-account/eligible-program only. Link goes to the registration steps.			
+GCP Vertex — DEFAULT ZDR for MaaS/partner (prompt logging off by default; no training on enterprise data). Claude-on-Vertex is flagged VERIFY because some versions require abuse-monitoring data-sharing with Anthropic.			
+ZDR status is the machine-tracked half of OC-4 (data-flow/retention/logging); the contractual confirmation remains a human Legal step (no separate Privacy review, per discussion with the Legal Privacy team, 2026-12-08). Amber = a cloud admin must configure/attest ZDR before onboarding that route.			
+			
+CHANGELOG & ACCURACY NOTES			
+v1.8 (CORRECTION): Bedrock ZDR is CONFIGURABLE (set data_retention_mode=none), not automatic; Claude Fable 5 / Fable 5.1 REQUIRE aws_review (<=30-day AWS-boundary retention). Prior "default ZDR, no action" was wrong and is corrected.			
+v1.9 (ACCURACY PASS): (1) Vertex partner/open guardrails corrected — configurable content filters are Gemini-only; partner/open models get non-configurable CSAM/PII filters + abuse monitoring, so content filtering must be added at LiteLLM. (2) Blanket "IP indemnity" downgraded to conditional/Legal-to-confirm (CCC verified only for Azure OpenAI). (3) Added Verification & Sources tab.			
+v2.0 (LEGAL RULES): Added 'USE-CASE GATES' and test 5 (use case & terms). (1) Terms of service for the model developer and the hyperscaler are reviewed and linked; two columns added at the end of the Auto-Approved (W:X), Legal & Security Review (S:T) and Pre-GA Review (S:T) tabs with one-click links. Links were found by web search on 2026-10-20 and not all were fetched; 'Legal to confirm' or 'NOT FOUND' marks open items. (2) DocuSign customer data processed in the product: manual Legal review. (3) DocuSign employee restricted data (including health data and performance reviews) in scope: manual Legal and Privacy review. Gates are answered at request intake; model rows are unchanged.			
+			
+Discipline: assertions marked CONFIRM-AT-ONBOARDING in the Verification & Sources tab are NOT facts — confirm against the linked source/model card before onboarding. Model version strings are forward-dated and must be validated live.			
