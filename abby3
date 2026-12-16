@@ -1,0 +1,11 @@
+BLOCKED from autoapproval — China-headquartered developers (auto-block),,,,,,,
+"Blocked regardless of deployment, license, SLA, or capability. DeepSeek & Kimi are 'sold directly by Azure' with a Microsoft SLA and permissive licenses — still blocked.",,,,,,,
+,,,,,,,
+#,Developer,HQ,Models seen in catalog,Platform(s) offering it,License (weights),Why blocked,Reference
+1,DeepSeek,"Hangzhou, China","DeepSeek V3.x / V4, R1, DeepSeek-OCR","Bedrock (serverless), Azure (SOLD DIRECTLY, MS SLA), Vertex (MaaS)",MIT (permissive),China-HQ developer — auto-block regardless of license/SLA. Permissive MIT + Microsoft SLA do NOT override.,AWS · DeepSeek model cards
+2,Alibaba / Qwen,"Hangzhou, China","Qwen3 235B/32B, Qwen3 Coder, Qwen3 VL","Bedrock (serverless), Vertex (MaaS)",Apache 2.0 (permissive),China-HQ developer — auto-block. Apache license does not override.,AWS · Qwen model cards
+3,Zhipu AI / Z.ai (GLM),"Beijing, China","GLM 4.7, GLM 5, GLM 5.2 (docs 'ZAI.org')","Bedrock (serverless), Vertex (MaaS)",MIT (permissive),China-HQ developer — auto-block.,AWS · Z.AI (GLM) cards
+4,Moonshot AI (Kimi),"Beijing, China",Kimi K2 / K2.5 / K2.6 / K2.7,"Bedrock (serverless), Azure (SOLD DIRECTLY, MS SLA), Vertex (MaaS)",Modified MIT,China-HQ developer — auto-block regardless of Microsoft SLA.,AWS · Moonshot (Kimi) cards
+5,MiniMax,"Shanghai, China",MiniMax M2 / M2.1 / M2.5,"Bedrock (serverless), Vertex (MaaS)",MIT-class,China-HQ developer — auto-block.,AWS · MiniMax model cards
+6,01.AI (Yi),"Beijing, China",Yi family (watchlist),May appear in HF/community catalogs,Apache/varies,China-HQ — auto-block if it appears.,AWS · Bedrock model catalog
+7,Baichuan / InternLM / Tencent (Hunyuan) / ByteDance / iFlytek / SenseTime / StepFun,China,Various (watchlist),May appear in HF/community catalogs,Varies,China-HQ developers — auto-block if they appear.,AWS · Bedrock model catalog
