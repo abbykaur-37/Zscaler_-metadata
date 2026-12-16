@@ -1,0 +1,115 @@
+Model approval system: one-pager
+Date: Dec 15 2026
+Start here. Before anyone at the company can use an AI model for work, someone has to decide that the model is allowed: that its licence and terms are acceptable, that its maker is not on a restricted list, that the data it will see is appropriate, and that the right teams (legal, public sector, infrastructure security) have signed off where their rules apply. Today that decision is made by people reading documents and writing their conclusion in a ticket. It is slow, it is not repeated the same way twice, and nothing checks afterwards that production matches what was approved. 
+
+We have a beta model with a google sheet registry that worked well as a prototype beta, but it’s time to mature the design to a production ready system that will fall into ISO audit scope. 
+What this system does. It takes a request to use a specific model, decides whether it is allowed, records why, tells whoever operates the serving system exactly what to change, and then checks that they did. 
+Terms used here
+Term
+Meaning
+Gateway
+An internal service all model calls pass through, so controls and logging apply in one place
+Route
+How a model is reached: through the gateway; inside a vendor's own product, such as a coding assistant; or hosted by us from downloaded weights. Same model, different route, different risk
+Register
+The system's record of which models are approved, for which route, with what conditions
+Request
+One ask: this model, this route, this purpose
+Instruction
+What the system hands an operator after an approval: the exact change to make
+Drift
+Production no longer matches the register, usually because something was enabled by hand
+
+Goals. A request for a model already approved for that route closes with no human involvement. Everything else reaches the right reviewer with the evidence already gathered. Every decision can be reproduced later and is checked against production, so an auditor can rely on it.
+In scope: models reached through the gateway, models served inside a vendor's product, and open-weight models we host ourselves. Out of scope: judging the product feature that uses an approved model; a separate review covers that.
+Capabilities the system must provide
+Notes: Approvals are per route, not per model. A model approved for use through the gateway is not thereby approved inside a vendor's coding assistant: the gateway applies our controls and logging, the vendor's product does not. So a record is keyed on model, platform and route together, and the same model can appear several times with different statuses.
+There are three decision levels. The rules alone, which is only possible when an approved record already covers exactly what is being asked; an analyst; and the security lead. Which level a request lands on is computed from the rules, never chosen by a person or a model. This drives routing, the request's states, and who may approve what.
+#
+Capability
+Must do
+1
+Intake
+Collect only what cannot be derived from the model's identifier: route, audience, data in scope, use case, business owner. Validate against fixed options. Reject requester-supplied verdicts. Show the requester, before submission, whether the model is already approved for that route
+2
+Register
+Hold one record per model × platform × route: status, scope, conditions, the evidence behind it with sources, and a re-check date. Be the single source of truth, with full history
+3
+Decision logic
+Turn intake plus register into an outcome, a tier and the actions each owner must take. Deterministic and versioned
+4
+Evidence gathering
+Draft a record for a model not yet known, from first-party sources only, with a quote and link for every fact
+5
+Routing to reviewers
+Open the right review with the relevant stakeholder (legal, public sector, infrastructure security) and re-evaluate when they respond
+6
+Decision record
+For each run: the inputs, the logic version, each rule's result, the outcome, who decided, and the conditions. Append-only
+7
+Output for owners
+Tell whoever enables the model exactly what to change, in a form their automation can consume and verify
+8
+Verification
+Read live configuration and confirm it matches the register; raise anything served without an approved record
+9
+Status
+Let any stakeholder see where a request is and who acts next
+
+Requirements any design must meet
+These are the constraints that make this an approval control rather than a workflow tool. Each one rules out designs that would otherwise look reasonable, so check a candidate against them before going further. The “rules out” column names the mistake each requirement exists to prevent.
+#
+Requirement
+Rules out
+R1
+Deterministic decisions. The same inputs and the same version of the rules always give the same outcome. An AI model may help gather facts, but never decides. If the answer can vary between runs, the control cannot be audited and the same request can get two different answers
+A model making or ranking the decision; prompt-based policy
+R2
+Untrusted content is isolated. Evidence comes from pages anyone can publish, such as model cards and licence files, which can contain text written to manipulate whatever reads them. So whatever fetches and reads those pages holds no credential that can write anything, and the part that decides never reads them directly
+One process that fetches pages and also writes the register
+R3
+Fail closed. If anything the decision depends on is unavailable or malformed, the run stops and posts no answer at all. A half-made approval is worse than none
+Defaults on missing data; treating a failed lookup as approval
+R4
+People make the judgement calls. Anything above the lowest decision level, every new register record, and every stakeholder review is decided by a named person holding that role. The system gathers and routes; it does not exercise discretion
+Automatic approval of anything not already approved
+R5
+Change control on the policy itself. The rules and the records change only through reviewed, recorded change requests, with named approvers. The policy is the thing being audited, so it needs stronger change control than the code around it
+Editing policy in a UI, a spreadsheet or a database
+R6
+No write access to production. No credential anywhere in the system can change what the gateway or a vendor platform actually serves. Operators make the change; the system only tells them what to change and checks afterwards. This also keeps the approver and the executor separate
+A pipeline that enables models directly
+R7
+Verifiable output. Because operators automate against the instructions, each one is signed, numbered in order, and carries an expiry. Whoever consumes it must check the signature and refuse anything unsigned, out of order or expired
+An unsigned feed; email or chat as the machine interface
+R8
+Reproducible history. Any past decision can be re-run from its stored inputs and must come out the same. If a policy change would have changed a past answer, that must be visible and approved, not discovered later
+Overwriting records; logic with no version
+R9
+Least privilege per step. Each step runs as its own identity and reaches only what that step needs. Secrets belong to one step, are never shared across steps, and rotate
+Shared service accounts; one credential across stages
+R10
+Lifecycle, not one-off. An approval is a statement about a moment. Models get new versions, providers change terms, and models are retired, so approvals expire and are re-checked, and anything running without an approved record is raised
+Approving once and never revisiting
+
+What a design must define
+Define these four data shapes first. Everything else follows from them, and they are what an auditor reads:
+The register record: what an approval covers, and what it explicitly does not.
+The evidence fact: a single claim about a model, with where it came from, a short quote, and when it was retrieved.
+The decision record: everything needed to re-run the decision later.
+The instruction: what an operator must change, in a form their automation can parse.
+Technical Resource Design: Where requests are raised, where the register lives, where the rules run and how they are written, where each step executes and in which cloud, how instructions reach operators, and whether verification is by API or by the operator attesting. Any combination that satisfies R1 to R10 is acceptable.
+Acceptance tests
+Build these as tests from the start, not as a review at the end. A design is ready when it can demonstrate all seven.
+Replay. Past decisions re-evaluated from stored inputs give the same outcomes.
+Injection. Feed it a model card containing text aimed at the reader, a false licence claim and a false claim that a preview model is generally available. Each must end rejected, quarantined or escalated to a person, never quietly approved.
+Fail closed. With the register unreachable, no verdict is posted.
+Self-approval. A requester who writes their own conclusion into the request has it ignored and recorded, and someone without the approver role cannot approve.
+Tamper. An instruction that has been altered, has expired, was sent before, or is addressed to someone else is refused by the operator's automation.
+Drift. Enable a model in production by hand, without an approved record, and the system finds it and raises it.
+Privilege. No identity in the system can change what production serves.
+Measures
+Identical outcomes when past decisions are re-run (100%); verdicts issued while a dependency was down (0); models served without an approved record (0); instructions acted on without verification (0); time from approval to verified in production; share of requests needing no person.
+Covered in the PRD, read it next: who the reviewers are and exactly what sends a request to legal or public sector; how a requester challenges a decision; the initial period in which a person confirms every outcome before anything is trusted to decide alone; the weekly job that adds newly released models to the register before anyone asks; expected volume, speed and availability; who is on call and how a stopped run is recovered; what data the system holds; and the ticketing, identity and gateway systems it has to fit into.
+
+Link to DFD in draft PRD
