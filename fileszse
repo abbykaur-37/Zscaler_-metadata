@@ -1,0 +1,1796 @@
+WIP PRD: Model Approval System Workflow
+Context: moving from Beta Prototype to production-ready agentic workflow for model compliance evaluation
+Date: Dec 2026
+Owner: AISec
+1. Program objective
+2. Background and goals
+3. How the Model Approval Agent flow works
+4. Architecture and trust boundaries
+5. Data flow diagram
+6. Stakeholders
+7. Workflow and decision tiers
+8. Rules catalogue
+9. Model Request Intake Workflow Requirements
+10. Model intake questions
+11. Legal review
+12. PubSec review
+13. Model Serving Route pathways
+14. Identities and access controls
+15. Component specifications
+16. Programmatic access for consumers
+17. Data schemas
+18. Machine workflows
+19. Security requirements and threat model
+20. Non-functional requirements
+21. Testing, operations and observability
+22. Rollout
+23. Appendix
+24. Sources
+
+Program objective
+Automate model approval for cloud-native hosted models on LLM Hub (Docusign's internal model gateway, built on LiteLLM) and first-party AI platforms (GitHub Copilot, Claude Cowork and others) by encoding AISec and Legal rules, so low-risk models are approved without friction, higher-risk models reach the right reviewer with the evidence already gathered, and every approval is auditable and verified in production.
+Who it serves: LLMHub and P&T and DTS platform admins who enable models for their platforms, and their automation. Individual developers request through DTS TPM or PT, who confirm the business case first.
+Route and use are separate questions. Every request answers both, and the rules combine them.
+Question
+Options
+What it decides
+Route: where is the model served?
+llmhub (cloud-native, through LiteLLM), client (platform-native such as GitHub Copilot, or an application calling a hyperscaler directly), ds-hosted (third-party model on Docusign cloud), vendor-api, local (not permitted)
+Who enforces the approval and which controls apply
+Use: who receives the output?
+Internal (employees, including coding tools on client platforms) or customer-facing (in a Docusign product)
+Whether Legal (LR1, LR5) and PubSec (PS1) review is required
+
+A client platform such as Copilot is an internal-use route. A model in a Docusign product is a customer-facing use, usually on the llmhub route.
+Customer-facing means model output reaches customers, directly or through an employee; for example, a support agent sending a reply the model drafted is customer-facing.
+High-level Model Approval System requirements
+Rules-based decisions: AISec and Legal criteria are versioned rules; the same facts always produce the same outcome, and low-risk requests on approved models close without a person.
+Human in the loop where it matters: Tier 1 and Tier 2 requests, and any Legal, PubSec/FedRAMP or customer-facing trigger, go to a named reviewer with evidence; during beta every outcome is confirmed by a person.
+Auditable end to end: each request, the evidence and its sources (quotes and links), the rule results, the decision and who made it are recorded and tamper-evident.
+Legal hand-off: Legal's seven triggers send a review request to Product Legal's Jira project (PLT), linked to the request ticket, and a PLT record ticket is filed when a request that had a Legal review closes.
+PubSec hand-off: PubSec’s triggers send a review request to the PubSec ticketing queue (PUBSEC), linked to the request ticket.
+Simple intake: one structured form asking only what AI cannot find (model link, deployment, use case, data classification, regulatory scope); already-approved models are recognised at intake.
+Self-updating register: a weekly sync reads hyperscaler and platform catalogs and drafts entries, so most requests find an entry waiting.
+Actionable output: each approval produces an execution card that admins apply by hand or through their own automation, programmatically and only after verifying it.
+Status for everyone: any stakeholder can see where a request is and who acts next, in a friendly view inside Jira.
+Security by design: untrusted web content is isolated from the register and the feed, no credential can change production systems, and every component follows ISO/IEC 42001-aligned change control, access control and CI/CD.
+In scope: cloud-native models on LLM Hub (AWS Bedrock, Google Vertex, Azure) and first-party agentic IDEs and productivity apps. Out of scope: assessing a customer-facing product feature itself (the product AI risk review, control OC-1, and the AI impact assessment). The pipeline still approves the model for that use and routes it to Legal and PubSec/FedRAMP; it does not assess the feature, open-weight self-hosting beyond the scan sub-ticket, and a separate Privacy review.
+2. Background and goals
+We will replace the Glean approval agent with a deterministic pipeline: a Forge app on Jira decides from a Git-backed register, isolated jobs draft new register entries from public sources, and every approved change is published as a signed, machine-readable execution card that LLM Hub and platform admins apply themselves, by hand or through their own automation.
+Strategic driver: Make every model approval reproducible, evidenced and verified in production, so the approval control is auditable under ISO/IEC 42001 and AISec time goes only to decisions that need judgement.
+Success metrics
+Metric
+Target
+Source
+Identical verdict on replay of the closed-ticket corpus
+100%
+Replay suite
+Verdicts issued while a dependency was unavailable
+0
+Audit log
+Feed files consumed without a verified attestation
+0
+Consumer verification logs
+Served models without an approved register entry
+0
+Verifier drift report
+Median time from approval to verified in production
+Baseline at go-live, then set target
+Audit log
+Tickets labelled Auto-approved where a person decided
+0
+Verifier rule V3
+
+3. How the Model Approval Agent flow works
+One request from start to finish, for example an LLM Hub admin asking to add Amazon Ergo-1.0 on AWS Bedrock.
+Request. The admin fills in Request a model in Jira: the model's exact provider link and six short answers about route, audience, data and use case.
+Instant check. While they type, the form looks the model up in the register and in the hyperscaler catalogs, and shows whether it is already approved for that route, waiting for review, blocked, or not offered there at all.
+Decision by rules. On submit, the pipeline app in Jira (C1) applies versioned rules (C2) to the answers and the register. The same inputs always give the same result, and no AI model makes the decision.
+Who acts. If the model is already approved for that route and nothing sensitive is involved, it is approved immediately. Otherwise the rules route it to an AISec analyst or the AISec lead, and open Legal or PubSec tickets when their triggers fire, with the evidence attached.
+New models. If the model is not in the register yet, isolated jobs (C3) read its public pages and draft an entry for an analyst to review; they cannot change anything themselves. A weekly sync (C8) drafts entries for newly released models before anyone asks.
+Record and publish. Every approval is a reviewed change to the register in Git (C4), mirrored to a locked, read-only Google Sheet anyone can browse (C9), and published as a signed execution card (C5) that says exactly what the owner must change.
+Owners apply. The LLM Hub or platform admin applies the card, by hand or through their own automation, after checking its signature. The pipeline never changes LiteLLM or a platform itself.
+Verify. A read-only verifier (C6) checks the live configuration, closes the card when it matches, and flags any model enabled without approval.
+Status for everyone. Requesters, reviewers and admins see where each request is, and who acts next, inside Jira (C7).
+What stays with people: every Tier 1 and Tier 2 decision, every new register entry, Legal and PubSec reviews, appeals, and applying each change. What keeps it safe: web content is handled only by jobs that cannot write anything, every decision is a reviewed commit, and every card is signed and checked before anyone acts on it.
+4. Architecture and trust boundaries
+Five trust boundaries, all on platforms we already run; untrusted page content is confined to S1 and S2, the decision path reads only the merged register, and consumers only read the signed feed.
+
+architecture · 5 trust boundaries, 12 flows
+No flow enters LLM Hub or a consumer environment from outside: runners and consumers pull from GitHub. Not drawn: C9 publishing the read-only Sheet (I12), C1 posting Slack notifications (I13), C8 reading hyperscaler catalog APIs each week from a public runner (I8), C1 dispatching S1 with the source URLs (through I2), C6 publishing verification reports read by C1, and C6 reading client platform admin APIs.
+Flow
+From → to
+Identity
+Authentication
+Carries
+a
+Public web → S1
+Fetch job (I3)
+HTTPS to URLs C1 supplied, allowlist checked in code
+Untrusted page content
+b
+S1 → S2
+Fetch job to extract job
+Workflow artifact, hash-checked
+Page snapshots and hashes
+c
+S2 → LiteLLM
+Extract job (I4)
+LiteLLM virtual key for the extraction alias; Zscaler guardrails
+Snapshots in prompts; typed facts back
+d
+S2 → S3
+Extract job to CI
+Workflow artifact, schema-checked
+Typed facts
+e
+S4 → C4
+Proposer app (I10)
+GitHub App installation token, PR only
+Draft register entry
+f
+C1 ↔ C4
+Pipeline app (I1, I2)
+GitHub App installation token
+Register reads at a commit; decision PRs; workflow dispatch
+g
+Jira → C1
+Pipeline app (I1)
+Forge platform event
+Issue events for labelled requests
+h
+C4 → release job
+Release job (I6)
+Runs on merge to protected main
+Merged register
+i
+Release job → C5
+Release job (I6)
+OIDC to the attestation store; feed-only write
+Signed feed files
+j
+C5 → consumers
+Consumer reader
+GitHub App or fine-grained token, feed read only
+Register snapshot, execution cards, schemas
+k
+Consumers → LiteLLM or platform
+Consumer's own
+Consumer's own credentials
+The approved change
+l
+C6 → LiteLLM
+Verifier (I7)
+Read-only admin key
+Live model list
+
+5. Data flow diagram
+Untrusted content enters only at P1 and leaves P2 only as typed facts; a deterministic validator (P3) and a human-reviewed PR (P4) stand between it and the register, and the feed is generated from the merged register alone.
+
+data flow diagram · 7 processes, 3 stores, 5 entities, 15 flows
+Not drawn: P7 publishes a verification report that P5 reads to close execution cards. Data classes are proposed and to be confirmed with Data Governance.
+#
+Flow
+From → to
+Data
+Class
+Trust
+1
+Intake
+E1 → D1
+Model ID, platform, route, use case, data-scope answers
+Internal
+Requester-controlled; enums enforced
+2
+Decisions and status
+E2 ↔ D1
+Transitions and attestations in; status out
+Internal
+Role-checked
+3
+Page content
+E3 → P1
+Model cards, terms, catalog pages
+Public
+Untrusted
+4
+Source URLs
+P5 → P1
+URLs built from the allowlist
+Internal
+Deterministic
+5
+Snapshots
+P1 → P2
+Page text and hashes
+Public
+Untrusted
+6
+Facts
+P2 → P3
+EvidenceFact[]
+Internal
+Untrusted until validated
+7
+Validated facts
+P3 → P4
+Facts that passed schema, quote and source-tier checks
+Internal
+Validated
+8
+Draft entry
+P4 → D2
+Pull request with source links
+Internal
+Merged only after human review
+9
+Events and posts
+D1 ↔ P5
+Issue events in; comment, fields, sub-tasks out
+Internal
+Trusted platform
+10
+Register and decisions
+D2 ↔ P5
+Snapshot at commit in; decision PRs and audit records out
+Internal
+Reviewed
+11
+Merged register
+D2 → P6
+Entries at a signed tag
+Internal
+Reviewed
+12
+Feed files
+P6 → D3
+Register snapshot, execution cards, schemas, attestations
+Internal
+Signed
+13
+Feed read
+D3 → E4
+As 12
+Internal
+Verified by consumer before use
+14
+Change applied
+E4 → E5
+Approved configuration
+Confidential
+Consumer's own change control
+15
+Live state
+E5 → P7
+Model lists and policies
+Confidential
+Read-only
+
+6. Stakeholders
+Ten stakeholders touch the pipeline; three can change a decision, owners execute changes, and nobody edits the register or the feed directly.
+Role
+Acts in
+Can
+Cannot
+Sees
+Requester
+Intake portal (Jira Service Management)
+Raise and complete intake; answer Return requests
+Supply a verdict
+Status view for own request
+AISec analyst
+Jira, GitHub
+Clear reviewer flags; approve Tier 1; review drafted register rows
+Approve Tier 2; merge own PR
+Status view, audit record, PRs
+AISec lead
+Jira, GitHub
+Decide Tier 2; second approver on rules changes; break-glass
+Bypass the audit log
+Everything
+Legal
+Jira (PLT)
+Record license, terms, customer-data and employee-data decisions
+Change verdicts in AISEC
+Own PLT ticket, status view
+PubSec / FedRAMP
+Jira (PUBSEC); notifies Katie Gatley, Cyd Maliwat and Julissa Rivera
+Record PubSec decisions for models in Docusign products serving regulated customers or government (FedRAMP, IL4, IL5)
+Change verdicts in AISEC
+Own ticket, status view
+LLM Hub admin
+Jira, LLM Hub, own config repo
+Execute LLM Hub execution cards; attest ZDR and route settings
+Edit the register or feed
+Execution cards, status view, verifier results
+Platform admins (one group per client platform: GitHub, Glean, Atlassian, Google and others)
+Jira, platform admin console, own automation
+Request a platform baseline; execute platform execution cards; attest controls
+Enable a model outside the register
+Own platform's cards and profile, status view
+Consumer automation (owned by an LLM Hub or platform admin group)
+Own pipeline
+Read the feed with its own read-only identity; verify attestations; open PRs in its own repo
+Write to the register or feed; skip verification
+Feed only
+Auditor
+GitHub (read), audit export
+Read register history, audit records, attestations, replay results
+Write anything
+Read-only everything
+AISec ops (on-call)
+Jira, GitHub
+Resolve halts and dependency failures
+Change decisions
+Halts, alerts
+
+Approvers: AISec lead: Addie Leung. Approver for rules changes: Will Siegelin. Analysts to be named before go-live. Atlassian and GitHub admins must not be sole approvers of their own platform baseline, because both platforms also host this pipeline.
+7. Workflow and decision tiers
+Every request moves through the same eight steps; the tier, and therefore who acts, is computed from rule results, never chosen by a model.
+
+request states and decision tiers
+Tier 1 and Tier 2 decisions are made in Jira and recorded by register PR (W3); stakeholder tickets re-run the rules when resolved.
+Outcome
+Jira status
+Label
+Who acts
+Received, not yet picked up
+TO DO
+none
+C1
+Auto-approved
+APPROVED
+approval-auto, plus conditions-pending while card conditions are open
+No one; owners execute the card
+Awaiting analyst
+IN PROGRESS
+approval-awaiting-analyst
+AISec analyst
+Awaiting AISec lead
+IN PROGRESS
+approval-awaiting-lead
+AISec lead
+Blocked (rejected)
+BLOCKED
+approval-blocked
+No one; requester notified
+Halted
+IN PROGRESS
+approval-halted
+AISec ops
+Returned to requester
+IN PROGRESS
+approval-returned
+Requester
+Under appeal
+IN PROGRESS
+approval-appeal
+Appeal reviewer
+
+BLOCKED always means rejected; a halt or a return never moves a ticket to BLOCKED.
+Appeals
+A requester or the owning admin group can appeal a rejection, a tier or a condition; the appeal is first re-evaluated by the rules, and only then decided by someone who did not make the original decision.
+Raise: an Appeal transition on the ticket, with a required reason (facts wrong, rule misapplied, new information, or policy exception requested) and a link to supporting evidence. Only people can appeal; consumer automation and other non-human identities cannot.
+Re-evaluate: C1 re-runs the rules with any corrected or new facts. If the outcome changes, the request continues on the normal path and the audit record notes it was overturned on re-evaluation.
+Decide: if the outcome is unchanged, the appeal goes to a reviewer independent of the original decision:
+Original decision
+Appeal reviewer
+Rules alone (Tier 0 or block)
+AISec analyst
+AISec analyst (Tier 1)
+AISec lead
+AISec lead (Tier 2)
+Second approver
+Legal trigger outcome
+Legal, on the PLT review request
+PRC-origin block (R1)
+Policy exception only, decided by the AISec, PubSec, and Legal together; appealable on facts only if the origin itself is wrong
+
+Outcomes: upheld (stays BLOCKED, reason recorded); overturned (moves to APPROVED, with conditions if any, through the normal register PR); or exception granted, which is scoped to the request, time-boxed, and recorded on the register entry with an expiry that the weekly lifecycle check (W7) re-checks.
+Limits: one appeal per decision unless there is new information; target decision within 5 business days.
+Learning: every appeal and its outcome is in the audit record; an overturned decision becomes a replay test case, and a rule found wrong is fixed by the normal rules PR.
+8. Rules catalogue
+Every rule C2 evaluates. Each returns pass, conditional, escalate, block or halt; the worst result sets the outcome: block → Blocked, escalate → Tier 2, conditional → Tier 1, all pass → Tier 0 (only on an exact match to an approved entry).
+ID
+Checks
+On failure
+Defined in
+R0.1
+Required intake fields present for the route
+Return
+Model intake questions
+R0.2
+Requester-supplied verdicts removed and logged
+Logged only
+Intake
+R0.3
+Register readable; snapshot no older than 7 days
+Halt
+C1
+R1
+Developer not headquartered in the PRC
+Block
+Route pathways
+R1.1
+No restricted-origin derivation of weights or training data
+Tier 2
+Route pathways
+R2.0
+Model offered on the chosen route
+Return
+Route availability check
+R2
+Route requirements met: native SLA tier (llmhub); platform profile covering the scope (client); reference architecture and threat model (ds-hosted); vendor review (vendor-api)
+Tier 1; Tier 2 with no profile or reference architecture
+Route pathways
+R2.2
+Client platform's new-model default is off
+Enablement blocked, drift raised
+Client platform pathway
+R3
+Proprietary under hyperscaler terms, or open weights under a Cat-1 licence
+Tier 1 + Legal (LR2)
+Legal review
+R4
+Capability tier is not T3 (cyber, bio or high-autonomy variant)
+Tier 2 + Legal
+Route pathways
+R4.1
+No reviewer-to-confirm flag on the matched entry
+Tier 1
+C4
+R5
+Release stage is GA on the platform
+Tier 2 + Legal (LR7)
+Legal review
+G1
+No Docusign customer data in the product
+Tier 2 + Legal (LR1)
+Legal review
+G2
+No employee or candidate sensitive PII
+Tier 1 + Legal (LR6)
+Legal review
+G3
+Developer and hyperscaler terms resolvable
+Tier 1 + Legal
+Legal review
+G4
+Internal use only (customer-facing use needs a person)
+Tier 2
+Program objective
+PS1
+Not serving regulated customers or government in a Docusign product
+Tier 2 + PubSec review
+PubSec review
+Z1
+ZDR attested for the route when required
+Condition on the card
+Model intake questions
+L1
+Exact register match on model × platform × route
+Tier 1; C3 drafts the entry
+C4
+SS1
+Fetched source has no instruction-like text
+Tier 2; source quarantined
+C3
+SS2
+A vendor-published source or search snippet cannot lower risk
+Tier 2
+C3
+V1
+Every fact used has a source URL
+Halt
+C3
+V2
+Outcome agrees with the matched entry's status
+Halt
+C2
+V3
+“Auto-approved” only when no person decided
+Halt
+C2
+V4
+Each quote appears verbatim in its fetched snapshot
+Halt
+C3
+V5
+Origin, licence, deployment tier and stage come from a first-party source
+Tier 1
+C3
+LR1–LR7
+Legal triggers
+PLT review request
+Legal review
+
+9. Model Request Intake Workflow Requirements
+One structured door, register-first: requesters pick a model from the register before they describe their use, so most requests arrive already matched to an entry and complete.
+Design: All requests use one Jira Service Management request type, Request a model. Which project hosts it is still open (see Open questions).
+Need
+How
+Structured, validated answers
+A JSM form attached to the request type, with every rules input linked to a Jira field. Forms support conditional logic to show or hide fields and field validation (What are forms?). Conditional sections ask platform and scope only for client routes, and PubSec questions only for products serving regulated customers or government.
+Register-first
+The form opens with a model picker backed by the register, showing approved for this route, candidate, review or blocked before the requester submits. Built as a Forge panel on the portal's create screen (jiraServiceManagement:portalRequestCreatePropertyPanel).
+One door
+The Slack workflow, LLM Hub and AI Lab create the same request type through the JSM API; the old doors point to it.
+Programmatic intake
+Platform admins and their automation submit through the same API with the same fields; there is no second path.
+Service levels and queues
+JSM service levels per tier, and a queue per owner group.
+
+Platform constraint: the Forge create-screen panel cannot yet be restricted to one request type before it loads (JSDCLOUD-19271), which leaves a brief layout gap on other request types; a dedicated portal for model requests avoids it.
+10. Model intake questions
+The Request a model form asks only what the pipeline cannot find for itself; everything about the model is read from the exact provider link, and later sections appear only when an earlier answer needs them.
+Asked of the requester
+Always asked (six answers, owner prefilled):
+#
+Field
+Question and options
+Why it cannot be derived
+Feeds
+1
+model_link
+Exact provider link to the model; the portal shows its register status as soon as it is entered
+Identifies the model; everything else about it is read from here
+L1 lookup
+2
+route
+How will the model be reached? Through LLM Hub; through a client platform or an application calling a hyperscaler directly; hosted by us in Docusign cloud; the vendor's own API; a local device (not permitted)
+The same model can be reached several ways
+R2
+3
+audience
+Who receives the output? Employees only; customers through a Docusign product; regulated customers or government (FedRAMP, IL4, IL5) through a Docusign product
+Only the requester knows the intended use
+G4, LR1, PS1
+4
+data
+What will it process? Select all: public or internal business data; Docusign customer data; employee or candidate sensitive PII
+Only the requester knows the data
+G1, G2, LR1, LR6, Z1
+5
+use_case_summary
+Two to four sentences on what the model will do
+Needed for the AUP comparison and reviewers
+AUP check
+6
+business_case_link
+Link to the approved business case
+Policy: no single-user requests
+R0
+7
+owner
+Business owner; prefilled with the reporter, change if different
+Reporter may not be the owner
+Routing, audit
+
+Asked only when an answer needs it:
+Field
+Question
+Shown when
+client_platform
+Which platform, or which application and cloud account for direct access?
+Route is client
+human_in_loop
+Does a person review output before it reaches customers?
+Audience is customers
+eu_personal_data
+Will EU or UK personal data be processed?
+Data includes customer data or employee PII
+pubsec_details
+Environments, region, existing vulnerability reports, whether logs are available to PubSec
+Audience is regulated
+hosting_pattern
+Pick an approved hosting pattern, or describe a new one (compute service and runtime owner)
+Route is Docusign-hosted
+artifact_pin
+Repo or registry URL with commit hash or image digest
+Route is Docusign-hosted
+vendor_justification
+Why LLM Hub cannot be used
+Route is the vendor's API
+threat_model_link
+Link to the completed threat model for the infrastructure, approved by Product Security
+Route is Docusign-hosted (required; without it the request is returned)
+
+A typical LLM Hub request for an internal coding use asks six questions. Fine-tuning and decommissioning are separate request types.
+Filled in by the pipeline
+Field
+Source
+Feeds
+Request type (new or change)
+Register lookup on model × platform × route
+R0
+Hyperscaler
+Domain and path of model_link
+R2
+Model ID and version
+model_link, catalog API
+L1, version pinning
+Model type and modality
+Catalog, model card
+R4
+Developer and headquarters
+Catalog, model card
+R1
+License and type (proprietary or open-weight)
+Model card, license file
+R3, LR2
+Hosting tier (serverless first-party, partner, marketplace)
+Catalog
+R2
+Release stage
+Catalog, release notes
+R5, LR7
+Capability variant (general, cyber, bio, high-autonomy)
+Model card
+R4
+Terms and AUP, with version
+Developer and hyperscaler legal pages
+LR3, LR4
+ZDR required
+Rule from data: required when customer data or employee PII is selected (approved)
+Z1
+Data classification
+Rule from data
+Gates
+Use case category
+Reviewer tags from the summary
+Reporting
+Legal, PubSec and ticket links
+Rule results
+Routing
+
+Route availability check (intake submission validation)
+An impossible route is caught before submission: the requester can choose only routes the model is actually offered on, and C1 re-checks deterministically before any reviewer sees the request.
+Link first, then routes filtered. The portal panel resolves model_link against catalog.json (published by C8: every model ID offered on Bedrock, Vertex and Azure in our approved regions, and each client platform's model list) and against the register. Only routes where the model is offered can be selected; the others show greyed out with the reason.
+The link must match the route. Each route accepts specific link sources:
+llmhub: the hyperscaler's catalog page or model card (Bedrock, Vertex Model Garden, Azure AI Foundry).
+client: the platform's supported-models page.
+ds-hosted: a Hugging Face repo, container registry or marketplace listing.
+vendor-api: the developer's API documentation.
+A developer's own product page on an LLM Hub request is refused with: “This is the developer's page. For LLM Hub, link the model's page on Bedrock, Vertex or Azure.”
+Rule R2.0, route availability, on submit. llmhub requires the model ID in an approved hyperscaler's catalog in an approved region; client requires it in the platform's model list (or an admin attestation on attested platforms); ds-hosted requires downloadable weights or a marketplace package. Otherwise the request is returned with the routes that are available, before any reviewer time is spent.
+Newly launched models. If the model is not in the latest snapshot, C1 dispatches a one-model live catalog check to C8 and polls for the result, asynchronously so it stays within Forge's time limits, before returning the request; the status view shows “checking availability” meanwhile.
+What the requester sees for a proprietary model not offered on any hyperscaler: “{model} is not offered on AWS Bedrock, Google Vertex AI or Azure AI Foundry in our regions, so it cannot be served through LLM Hub. Available route: the developer's API (Tier 2: vendor risk review and a reason LLM Hub cannot be used). If it later appears on a hyperscaler, the weekly catalog sync adds it as a candidate.”
+Signal for the platform team. Requests returned by R2.0 are counted per model, so repeated demand for an unavailable model shows up as a prompt to ask the hyperscaler or vendor.
+11. Legal review
+Product Legal's Phase 1 requirements define seven triggers and a PLT hand-off; the pipeline evaluates the triggers as rules, sends PLT a review request linking the AISEC ticket, captures Legal's decision in the AISEC ticket, and files a PLT record ticket when the request closes.
+Triggers
+Legal review is required if any trigger fires. Each trigger is a rule in C2 with the evidence C3 or C8 attaches.
+#
+Legal trigger (Phase 1)
+Rule
+What the pipeline checks
+Output requirement
+LR1
+Customer-facing feature that will process Customer Data
+G1
+Intake answers: customer-facing and customer data
+None beyond the rule
+LR2
+Not a pre-approved open-source license
+R3
+License against the OSS License Classification; the license link goes in the PLT ticket
+License link in the PLT review request
+LR3
+Terms of service not pre-approved, or a new version
+LR3
+Developer and hyperscaler terms URLs; current version compared with the last version Legal approved
+Pre-approved as of 2026-12-01: Google, Anthropic, OpenAI, NVIDIA
+LR4
+AUP not pre-approved, or a new version
+LR4
+AUP URL; current version compared with the last approved version
+Checked against Legal's pre-approved AUP list
+LR5
+In-product use with no human in the loop
+LR5
+New intake question: does a person review model output before it reaches customers?
+Asked at intake (human_in_loop)
+LR6
+Employee or candidate sensitive PII (performance reviews, health data)
+G2
+Intake answer
+No separate Privacy review; Legal covers privacy considerations
+LR7
+Beta, preview or similar model
+R5
+Release stage from the catalog or model card
+Opens the PLT review as well as escalating to Tier 2
+
+Version tracking for LR3 and LR4: The register holds, per provider, the terms and AUP URLs Legal approved, the approval date, and a SHA-256 of the normalised text. C8 re-fetches them weekly through S1; a changed hash marks the provider terms_changed and fires LR3 or LR4 on the next request until Legal approves the new version. Legal triages every flagged change. Before hashing, the pipeline strips navigation, formatting and the last-updated date, and it attaches a side-by-side diff to the review request. A change is material when it alters permitted or prohibited uses, data use, training or retention terms, IP indemnity or liability, governing law, or model-specific restrictions; changes to formatting, links, spelling or dates alone are cosmetic.
+Process
+Requester submits; the request ticket is the review ticket (AISEC in Legal's current process; the project is in Open questions).
+If any LR trigger fires, C1 creates a PLT review request linking the AISEC ticket, and sets the AISEC ticket to IN PROGRESS with label legal-review.
+Legal reviews and comments in the AISEC ticket, not in PLT.
+The AISec lead records the decision by moving the AISEC ticket to APPROVED or BLOCKED; C1 checks the actor's role and that a Legal comment exists after the review request.
+When a request that had a Legal review closes, C1 files the PLT record ticket, assigned to Legal, and closes the PLT review request. Requests with no Legal trigger get no PLT record ticket.
+PLT review request (output)
+Rendered by C2 from rule results; no model-generated text.
+Summary: Legal review: {model_id} on {platform}, {route} ({AISEC key})
+Assignee: Product Legal queue   Labels: model-approval, legal-review
+Due: {PLT service level}
+
+Respond in: {AISEC key} (comment there; this ticket tracks the request)
+
+Why Legal review is required:
+- LR{n} {trigger}: {evidence, with link}
+  e.g. LR2 License: OpenMDW-1.1, not Cat-1. License: {url}
+  e.g. LR3 Terms changed: {provider} terms updated {date}; last approved {date}. Current: {url}
+  e.g. LR7 Stage: Preview per {source url}
+
+What Legal is asked to decide:
+- {one line per trigger}
+
+Request: {business use case}; data classification {class}; customer-facing {yes/no};
+human in the loop {yes/no}; deployment {platform, route}
+Register entry: {entry_id}   Rules v{n}   Register commit {sha}
+PLT record ticket (output, on close)
+Summary: Record: {APPROVED|BLOCKED} {model_id} on {platform}, {route} ({AISEC key})
+Assignee: Product Legal   Labels: model-approval, legal-record
+Status: created, then closed
+
+Decision: {outcome}   Decided by: {name}, {date}
+Legal review: {required: LR triggers | not required}; Legal comment: {link}
+Conditions: {list}   Not covered: {list}
+Terms reviewed: {url}, version {date}, sha256 {hash}
+AUP reviewed: {url}, version {date}, sha256 {hash}
+License: {name}, {url}
+Execution card: {card_id}   Audit record: {link}   Re-check due: {date}
+12. PubSec review
+PubSec review is triggered only when the model will serve regulated customers or government through a Docusign product. It runs alongside any Legal review, PubSec decides by a person in every case, and the request cannot be approved until PubSec records its decision.
+Trigger
+#
+PubSec trigger
+Rule
+What the pipeline checks
+PS1
+Model output reaches customers in FedRAMP, IL4 or IL5 environments, or government, through a Docusign product
+PS1
+Intake audience is regulated customers or government
+
+Internal-use requests and commercial customer-facing requests do not trigger PubSec; commercial customer-facing requests still trigger Legal (LR1, LR5). Client platform routes inside a FedRAMP or PubSec boundary are out of scope until PubSec defines criteria for them.
+PubSec's required information comes from the intake form (use_case_summary, pubsec_details) and the register entry; nothing extra is asked, and the review request below lays it out.
+Process
+If PS1 fires, C1 opens a PUBSEC review request linked to the request ticket, categorised by impact and assigned to Katie Gatley, and notifies Katie Gatley, Cyd Maliwat and Julissa Rivera. The request ticket stays IN PROGRESS with label pubsec-review.
+PubSec reviews and records its decision, with any additional conditions, in the request ticket.
+The AISec lead records the overall decision; C1 accepts APPROVED only if a PubSec decision exists after the review request. PubSec conditions become conditions on the execution card.
+When the request closes, C1 closes the PUBSEC review request with the decision summary.
+PS1 always escalates to Tier 2 and never graduates to automatic decisions; PubSec may later define conditions under which some requests can be auto-approved.
+PUBSEC review request (output)
+Rendered by C2 from rule results and intake; no model-generated text.
+Summary: PubSec review: {model_id} on {platform}, {route} ({request key})
+Assignee: Katie Gatley   Watchers: Cyd Maliwat, Julissa Rivera
+Labels: model-approval, pubsec-review   Category: {impact category}
+
+Respond in: {request key} (record the decision and any conditions there)
+
+Use case: {use_case_summary}
+Environments: {FedRAMP | IL4 | IL5}   Region: {region}
+Model: {model_id}, version {version}, developer {developer}, stage {stage}
+Vulnerability reports or testing: {links}
+Auditability: {logs available to PubSec: yes/no, where}
+Register entry: {entry_id}   Rules v{n}   Register commit {sha}
+13. Model Serving Route pathways
+Every register entry is keyed on model × platform × route. The route answers two things together: who hosts the model, and how Docusign reaches it. Five routes cover every case; each decides which reviews apply, who executes the change, and how C6 verifies it.
+Route
+Hosting
+Access path
+Reviews required
+Lowest tier
+Executed by, verified by
+llmhub (cloud-native hosted)
+Hyperscaler-managed serving: Bedrock serverless, Vertex first-party or partner MaaS, Azure sold directly
+LLM Hub (LiteLLM, Zscaler)
+AISec rules; Legal triggers; hyperscaler terms
+Tier 0
+LLM Hub admins; C6
+client (platform-native)
+Served outside LLM Hub, by a platform or application that reaches the model itself: platform-native (GitHub Copilot, Claude Code, Claude Cowork, Google Antigravity, Glean), or an application calling a hyperscaler API directly from its own account
+The platform or application, not LiteLLM
+Platform baseline once, then per model; vendor third-party risk approval
+Tier 0 if API-verified, Tier 1 if attested
+Platform admins; C6
+ds-hosted (third-party model in Docusign cloud)
+Open-weight or marketplace model packages on Docusign-run compute: SageMaker, marketplace endpoints in our account, EKS, AKS, GKE, Azure managed compute
+LLM Hub only; no direct access to the endpoint
+Approved infrastructure threat model (Product Security); AISec model scan; Legal license (LR2); then the rules
+Tier 1 on a reviewed hosting pattern; Tier 2 on a new one
+Requesting team and LLM Hub admins; C6
+vendor-api (third-party SaaS API)
+The model developer's own API, outside the hyperscalers
+Direct from Docusign to the vendor
+Vendor third-party risk review; Legal terms; data residency
+Tier 2; normally redirected to llmhub
+Application owner
+local
+A developer machine or local endpoint
+Local
+Not permitted
+Blocked
+n/a
+
+Partner and marketplace tiers: a marketplace model that deploys to an endpoint in our own account is ds-hosted. A partner model the hyperscaler serves for us, but outside its “sold directly” terms, stays llmhub and fails R2 until Legal reviews the marketplace terms, as the register already records for partner tiers.
+Docusign-hosted pathway
+Context: When we host a third-party model ourselves, Docusign owns the infrastructure risk the hyperscaler would otherwise carry: compute, network, identity, patching, logging and the model artifact. These requests need an approved infrastructure threat model in addition to the model review.
+Reviewer: AISec reviews the model request. The request must arrive with a completed threat model for the infrastructure, approved by Product Security through its Threat Modelling Program; without it, C1 returns the request to the requester.
+Evidence the requesting team provides (drawn from conditions already applied to self-hosted model reviews):
+Completed threat model for the infrastructure, approved by Product Security (required at submission).
+Least-privilege IAM for the endpoint, its storage and its callers.
+Network: private endpoint, no public ingress, egress restricted (control OC-6: LLM Hub is the only path to model providers).
+The endpoint is reachable only through LiteLLM, with guardrails, DLP and logging applied.
+Logs to SIEM; data retention on the Docusign side documented.
+Pinned artifact (registry or repo URL with commit hash or image digest) and a named owner for runtime images and patching.
+AISec model scan sub-ticket passed (the technical check).
+Hosting patterns: the first model on a new hosting pattern (for example, a SageMaker endpoint module or an EKS inference stack) gets the full review at Tier 2. Once approved, the pattern becomes an approved reference architecture, recorded as hosting/<pattern-id>.yaml in the register, like a platform profile. Later models on that pattern need only the model scan, the license check and the rules, at Tier 1; changes to the pattern itself re-open the infrastructure review.
+Execution: the execution card for a ds-hosted entry goes to the requesting team (deploy on the approved pattern) and to the LLM Hub admins (add the endpoint behind LiteLLM). C6 verifies both: the model is present in LiteLLM, and the endpoint has no access path outside it.
+Model scan: for every ds-hosted request, C1 opens an AISec model-scan sub-ticket carrying the pinned artifact. The AISec technical reviewer (today Yuvraj) scans that exact artifact with the scanner the AI Security program uses (ModelAudit) and attaches the report; its result and SHA-256 are committed to the entry. R2 fails until a passing scan for the exact pinned artifact is recorded, and a new artifact digest needs a new scan.
+Client platform pathway
+One pathway serves every platform admin: each client platform (GitHub Copilot, Glean, Atlassian, Google and any later one) is onboarded once as a platform profile, and every model on it is then approved against that profile, whatever the vendor.
+Direct hyperscaler access is a client route. An application that calls Bedrock, Vertex or Azure directly from its own account, instead of through LLM Hub, is onboarded the same way: its owning team registers a profile of type direct-cloud-app for that account, applies the client-side control set (including the provider's native guardrails, since LiteLLM and Zscaler are not in the path). The exception to the gateway-only rule (OC-6) is recorded once, on that profile.
+Context: On client platforms the vendor serves the model, so LiteLLM guardrails, DLP and logging do not apply. The platform-agnostic design separates what is common (decision rules, control catalogue, lifecycle) from what differs per platform (the admin console, its API, and which controls it supports).
+Platform profile: One file per platform in the register, platforms/<platform-id>.yaml, owned by that platform's admins and approved once at Tier 2.
+Field
+Meaning
+Example (GitHub Copilot)
+platform_id, vendor, type
+Identity and platform type: coding assistant, enterprise search and agents, workspace assistant, agent builder, direct-cloud application
+github-copilot, GitHub, coding assistant
+admin_owners
+Admin group accountable for the platform; receives its actions and drift alerts
+DTS-CoPilot org owners
+policy_level
+Where model policy is set and whether lower levels can override it
+Enterprise teams
+enforcement_mode
+API-verified or attested (below)
+API-verified
+adapter
+C6 adapter name, or none
+github-copilot
+vendor_approval
+Third-party risk record
+Copilot vendor approval (TM-2522)
+controls
+Control catalogue items with status: in place, not supported, accepted risk
+Conditions from the existing Copilot approval
+provider_hosting
+Per model provider: who hosts, retention, training use
+Google: Durable Caching up to 24 hours
+scope
+Allowed users and data: internal only, no customer data, no PubSec boundary
+Internal only
+recheck_due
+Baseline re-attestation date
+180 days
+
+Enforcement modes: Platforms differ in what their admin APIs allow, so the mode caps how much can be automated.
+Mode
+Platform capability
+Who applies a model change
+How it is verified
+Lowest tier for a per-model approval
+API-verified
+Admin API can read per-model policy and the new-model default
+Platform admin, by hand or through their automation from the execution card
+C6 reads live policy after each card and nightly
+Tier 0
+Attested
+No usable read API
+Platform admin
+Admin attests on each card and quarterly; the export or screenshot is committed to the register repo with its SHA-256
+Tier 1; residual risk recorded on the profile
+
+GitHub Copilot qualifies as API-verified: GitHub publishes REST endpoints to read Copilot model policies (AI controls REST API). Every other platform's mode is set at onboarding from its own documentation; none is assumed.
+Control catalogue: AISec owns one catalogue; each profile records each item as in place, not supported or accepted risk.
+Required on every platform: SSO and least-privilege admin roles; per-model allowlist scoped to users or groups; new-model default off (no model reaches users without a register entry); admin and usage audit logs to SIEM; vendor no-training and retention terms recorded per provider.
+Coding assistants add: repository content exclusions; public-code filter; secret scanning and license scanning on generated code.
+Enterprise search and agent platforms add: connector permissions honoured per user; agent action and tool allowlist; external sharing of outputs restricted.
+Workspace assistants add: document and mailbox scope limits; sensitivity labels honoured. Direct-cloud applications add: the provider's native guardrails enabled on every call (for example Bedrock Guardrails or Azure Content Safety), invocation logs to SIEM, ZDR configured on the account, and egress limited to the provider endpoint.
+Approval stages:
+Platform baseline (once per platform, Tier 2): platform admin raises a platform-baseline request; AISec lead and Legal decide; C1 opens a PR adding the profile; W7.
+Per-model enablement: request with route client and platform_id; R1 and R3 to R5 apply to the model unchanged; R2 checks profile, scope and recorded provider hosting; tier per the mode table; W1 to W6.
+Platform change: a new vendor feature, policy-level change or control regression is raised as platform-change and re-runs the baseline rules for the changed items only.
+Constraints:
+Policy layering differs by platform. On Copilot, enterprise policies come first and can be delegated to organisations (Copilot policies); each profile must record the level where model policy is actually set, and C6 raises drift wherever a lower level could override it.
+Atlassian and GitHub are both client platforms and dependencies of this pipeline (C1 runs on Forge; the register, feed and jobs on GitHub). Their profiles must also cover the pipeline's own use, and their admins must not be the sole approvers of their own platform's baseline.
+A client route inside a FedRAMP or PubSec boundary is out of scope for any baseline until PubSec/FedRAMP defines platform criteria. GitHub lists a Restrict Copilot to FedRAMP models policy for GHE.com (default availability); equivalents on other platforms are in Open questions.
+14. Identities and access controls
+Twelve machine identities, plus one identity per consumer (IC-*) and per non-human submitter (IN-*); none can write to LiteLLM or a client platform, no stage that reads untrusted content holds a write credential, and the feed has exactly one writer.
+ID
+Identity
+Used by
+Allow
+Explicitly denied
+Credential
+Rotation
+I1
+Forge app (asApp)
+C1, C7
+Jira: read issues, add and edit own comments, set fields and properties, transition, create and link issues in AISEC, GSE, PLT, PUBSEC; outbound only to api.github.com
+All other Jira projects; Confluence; other hosts
+Managed by Atlassian; scopes in manifest, approved by a Jira admin
+On scope change
+I2
+GitHub App model-register-bot
+C1 (through I1)
+Register repo: read; contents write to non-default branches; pull requests write; dispatch the evidence workflow
+main; branch protection bypass; feed repo; admin
+Private key in Forge encrypted variables
+90 days
+I3
+S1 fetch job
+S1
+HTTPS GET to URLs supplied by C1 and on the allowlist
+Every secret (permissions: {}); GitHub write; internal network (GitHub-hosted runner)
+None
+n/a
+I4
+S2 extract job
+S2
+LiteLLM, on the extraction alias only
+GitHub write; the web; register and feed
+LiteLLM virtual key in the extract Actions environment, scoped to one alias and a token budget
+90 days
+I5
+CI and S3 validate
+C4 CI, S3
+Read repo; run checks
+Any write; any secret
+Workflow GITHUB_TOKEN, read-only
+n/a
+I6
+Release job
+C5
+Attestation store (OIDC); contents write to the feed repo only
+Register repo write; any other repo
+Keyless OIDC for signing; GitHub App installation token limited to the feed repo, in the release environment, released only on protected main
+90 days (app key)
+I7
+Verifier
+C6
+LiteLLM model list read; client platform model policy read (Copilot first)
+Any write anywhere
+Read-only keys in the verify environment on the verify private runner pool
+90 days
+I8
+Catalog reader
+C8
+Read-only catalog APIs: Bedrock ListFoundationModels per approved region, Vertex and Azure model catalogs, client platform model listings; dispatch S1 to S3
+Model invocation; any write; register and feed
+Keyless workload identity federation to a read-only role in each cloud, no stored keys; catalog environment on a public runner
+90 days
+I10
+GitHub App model-register-proposer
+S4
+Register repo: open draft pull requests from S4's branch
+Merge; main; audit branch; decision PRs; feed repo
+Private key in the propose Actions environment only
+90 days, automated
+I11
+Forge deploy credential
+CI deploy of C1 and C7
+Deploy the Forge app to its development, staging and production environments
+Any other Atlassian administration
+Deploy token in a protected forge-deploy Actions environment; deploys from CI only
+90 days, automated
+IC-*
+Consumer readers
+Each consumer
+Feed repo read only
+Register repo; any write
+One GitHub App installation or fine-grained token per consumer, approved by AISec
+90 days
+I12
+Sheet publisher
+C9
+Edit the register view Sheet only
+Any other Google resource
+Keyless workload identity federation from GitHub Actions to a Google service account that is the Sheet's only editor
+n/a (keyless)
+I13
+Slack notifier
+C1
+Post messages to named channels
+Reading messages; other channels; direct messages
+Slack bot token with posting scope only, in Forge encrypted variables
+90 days, automated
+IN-*
+Non-human submitters
+Each automation that submits requests
+Create Request a model requests through the JSM API
+Reading others' requests; transitions; appeals
+A dedicated non-human Atlassian account per submitter, registered in the register's submitters/ file, approved by AISec and rate-limited
+90 days
+
+Compute resources: three types, the least infrastructure that keeps untrusted work isolated; no new Kubernetes cluster is built for this pipeline. Every job gets a fresh runner and only its own environment's secrets.
+Resource type
+What it is
+Runs
+Can reach
+Forge function
+Atlassian-hosted serverless code for the Forge app
+C1, C7
+api.github.com only
+Public runner
+GitHub-hosted runner, fresh for each job, on the internet outside our network
+S1, S3, S4, CI, release job, C8 catalog sync, C9 Sheet publisher
+The internet and public cloud APIs (with OIDC); nothing internal
+Private runner
+GitHub-hosted runner attached to LLM Hub's private network (preferred); if that is unavailable, an ephemeral pod on LLM Hub's existing Kubernetes cluster
+S2 (extract pool), C6 (verify pool)
+extract: LiteLLM only. verify: LiteLLM's read API and client platform read APIs
+
+Secret storage by type: nothing is stored in code, tickets, prompts, logs, or organisation- or repo-level GitHub secrets.
+Type
+Stored in
+Cloud access (catalog roles, Google Sheet) and feed signing
+Nothing stored: OIDC and keyless signing, trust limited to the repo, main and the named environment
+Orchestrator GitHub App key (I2), Slack bot token (I13)
+Forge encrypted variables, per Forge environment
+Proposer app key (I10), feed-writer key (I6), Forge deploy token (I11)
+GitHub environment secrets in propose, release and forge-deploy
+LiteLLM extraction key (I4); LiteLLM read-only key and Copilot read credential (I7)
+GitHub environment secrets in extract and verify, usable only on their private runner pools
+Consumer readers (IC-*), non-human submitters (IN-*)
+The consumer's or submitter's own secret store
+Development credentials
+Developer's OS keychain or an ignored .env file; never production credentials
+
+Every GitHub environment is limited to main by deployment branch rules, and any that writes has required reviewers; secret scanning with push protection is on for all three repos.
+Human access:
+All humans sign in through company SSO to Jira and GitHub.
+Register main and feed main: protected, signed commits, no force push, no admin bypass; register changes need @aisec-model-approvers; rules changes need two approvals, one the AISec lead.
+Metadata-only bot PRs (attestation dates, run references) auto-merge only when CI proves nothing else changed.
+Status views inherit Jira issue permissions.
+Consumer readers: Consumer reader identities are the new exposure. Each is approved by AISec, listed in the register's consumers/ file, scoped to the feed repo, and reviewed quarterly.
+15. Component specifications
+Nine components in three repos: model-approvals-app (the Forge app and its views), model-approvals-register (policy, decision table, rules interpreter, jobs, tests and audit records) and model-approvals-feed (signed output); each spec gives purpose, where it runs and testable requirements.
+ID
+Component
+Runs on
+Identities
+Owner
+C1
+Pipeline app
+Forge on Jira Cloud
+I1, I2
+AISec engineering
+C2
+Rules engine and templates
+TypeScript library in the register repo, bundled into C1
+none
+AISec
+C3
+Evidence pipeline (S1 to S4)
+GitHub Actions: S1, S3 and S4 on public runners; S2 on a private runner (extract pool)
+I3, I4, I5, I10
+AISec engineering
+C4
+Register repo
+GitHub
+I2, I5
+AISec
+C5
+Feed publisher and feed repo
+GitHub Actions release job; separate repo
+I6, consumer readers
+AISec
+C6
+Verifier
+Private runner (verify pool), scheduled and on each new card
+I7
+LLM Hub, with AISec
+C7
+Status and execution card views
+Forge issue panel, portal panel and global page
+I1
+AISec engineering
+C8
+Catalog sync
+Public runner, weekly
+I8, then C3's identities
+AISec engineering
+C9
+Register view
+Google Sheet, generated by GitHub Actions on merge
+I12
+AISec
+
+15.1 C1 Pipeline app
+Purpose: Orchestrate each request: intake gate, dependency check, register lookup, rules, verifier rules, decision, comment, tickets and execution cards.
+Requirements:
+Triggers on Jira avi:jira:created:issue and avi:jira:updated:issue for requests of type Request a model in the intake service project, ignoring its own events (Forge trigger module).
+Reads the register only at a main commit SHA; never reads drafts, snapshots or extraction output.
+Fails closed: any dependency error or schema violation ends in halted with an AISec ops action; no partial verdict.
+Idempotency key = issue key + SHA-256 of canonical intake.
+Not in the register: builds source URLs from the allowlist and dispatches C3; the request waits as drafting.
+On a human decision transition, checks the approver role, then opens the register PR through I2.
+For each published card, creates a Jira sub-task for the owning admin group and closes it when C6 reports it verified.
+Deployment: C1 and C7 deploy from CI only (I11), to separate development, staging and production Forge environments; nobody deploys from a workstation.
+Notifications: C1 posts to Slack through a bot (I13) limited to named channels, as the GIO LLM Hub admin requirements ask. New questions and comments on a request go to the requester and the owning reviewer group's channel, beta proposals to the beta channel, and halts to AISec ops. Messages carry the ticket link, outcome and next owner, never request content beyond the title.
+15.2 C2 Rules engine and templates
+Purpose: evaluate(intake, registerSnapshot) → {outcome, tier, ruleResults, tickets, conditions, cards}, plus renderers for the Jira comment and execution cards.
+Requirements:
+Rules are a YAML decision table (rule ID, named check and parameters, outcome, tickets, conditions) evaluated by a small interpreter over a fixed library of named, unit-tested predicates; no general expression language. The interpreter and predicates are published from the register repo as a versioned private package; the Forge app pins an exact version, the decision table is read at runtime from the register commit, and every audit record carries both. Pure functions; run date passed in; no I/O.
+Every rule in the Rules catalogue, including Legal triggers LR1 to LR7, rule R2.0 route availability (the model is offered on the chosen route); route rules for all five routes (llmhub, client, ds-hosted, vendor-api, local).
+Tier mapping: block → Block; any escalate → Tier 2; any conditional → Tier 1; Tier 0 only on an exact match to an approved entry or a recorded decision covering the scope.
+Comment template as specified (outcome, next action, owner actions with due and done-when, conditions, not covered, why, record); fixed outcome vocabulary; no model-generated text.
+Semantic versioning; version stamped on every result, comment and card.
+15.3 C3 Evidence pipeline
+Purpose: Draft a register entry for a model, platform and route that is not yet in the register.
+Requirements:
+S1 fetches only the URLs in the dispatch, after an allowlist check in code; follows redirects only to allowlisted hosts (at most three) and refuses private or link-local addresses; stores snapshots with SHA-256 hashes; runs with no permissions and no secrets.
+S2 sends snapshots to the extraction model through LiteLLM on a dedicated alias and returns EvidenceFact[]; Zscaler guardrails inspect every prompt and response; a guardrail block or error fails the job (fail-closed behaviour verified by test).
+S3 enforces the EvidenceFact schema, checks each quote appears verbatim in its snapshot, checks each source_url was in the dispatch, and applies the one-way rule (vendor-published sources only add flags).
+S4 opens a draft PR with the entry, its sources and S3's report; it never merges.
+Instruction-like text in a snapshot marks the source injection_suspected, which forces Tier 2 on the eventual decision.
+Off the decision path: a Tier 0 request never runs C3.
+15.4 C4 Register repo
+Purpose: Single source of truth for entries, platform profiles, consumers, rules, templates, tests and audit records.
+Requirements:
+One YAML file per entry at entries/<platform>/<route>/<model-id>.yaml, keyed on model ID × platform × route, with a stable entry_id.
+platforms/<platform-id>.yaml profiles and consumers/<consumer-id>.yaml registrations.
+Audit records are written to a protected audit branch: the pipeline app may only add new files, and CI rejects any change to or deletion of an existing record.
+CI on every PR: schema, uniqueness, references, unit, replay and red-team suites.
+Entry status lifecycle: candidate → approved, approved-with-conditions, review or blocked → legacy → retired. Only a human-reviewed merge moves an entry out of candidate; only approved entries can produce a Tier 0 outcome or a card.
+Policy of record: the register repo is the authoritative policy: rules, criteria text, entries, platform profiles and reference architectures. The Google Sheet (C9) is a generated, read-only view for anyone to browse. Both are locked: the repo by branch protection and CODEOWNERS, the Sheet by sheet protection and sharing settings, and nobody edits either outside the pull request process.
+15.5 C5 Feed publisher and feed repo
+Purpose: Publish what consumers act on, signed and versioned.
+Requirements:
+Runs on each merge to register main; builds register.json, new changes/<sequence>.json cards and schema/ files from the merged register only.
+Signs every file with GitHub artifact attestations (requires GitHub Enterprise Cloud for private repos, actions/attest).
+The only writer to the feed repo; the feed repo has branch protection and no human write access.
+Never publishes snapshots, quotes, draft entries or audit detail; cards carry source URLs only.
+15.6 C6 Verifier
+Purpose: Confirm that live configuration matches the register, close cards, and raise drift.
+Requirements:
+Adapters behind one interface: readEnabledModels, readNewModelDefault, readControlSettings. First adapters: LiteLLM and GitHub Copilot.
+Platforms without a read API are verified by admin attestation, with the evidence committed to the register repo with its hash.
+Runs after each new card and nightly; a live model with no approved entry raises drift to the owning admin group and AISec.
+Publishes a verification report as a signed workflow artifact; C1 verifies its attestation inside Forge and closes or reopens sub-tasks. A build spike confirms Forge can verify it; if not, a CI step verifies the report and passes Forge the result.
+Holds no write credential.
+15.7 C7 Status and execution card views
+Purpose: Show any stakeholder where a request is and what each owner must do, in the style of the prototype.
+Requirements:
+Issue panel on requests, linked tickets and card sub-tasks: the eight-step rail, the outcome headline naming who acts, owner cards, conditions and the audit record.
+Execution card view: change, ready-to-apply configuration, preconditions, verification state, rollback, owner and due date, with a copy button and the card's feed path for automation.
+Global page: open requests and cards, filterable by owner group, outcome and overdue; register browser with CSV export.
+Reads only issue properties written by C1; WCAG 2.2 AA; light and dark themes.
+15.8 C8 Catalog sync
+Purpose: Keep the register ahead of requests: each week, draft entries for models newly available on each hyperscaler and client platform, and record lifecycle changes, so most requests find an entry waiting.
+Why: Reading first-party catalog APIs gives stronger evidence than reading pages, and turns new-model review into one weekly batch instead of per-request research.
+Requirements:
+Weekly workflow on a public runner with the read-only catalog identity I8; catalog APIs are public endpoints reached with OIDC.
+Reads first-party catalogs through APIs, not pages: for Bedrock, ListFoundationModels per approved region, which returns each model ID with its lifecycle status (ACTIVE or LEGACY) and legacy and end-of-life dates (ListFoundationModels); equivalent catalog APIs for Vertex and Azure; client platform model listings through C6's adapters.
+Diffs the catalogs against the register: a new model × platform × route becomes a candidate; a status or date change updates the entry; a model gone from the catalog moves to retired.
+Catalog API values are recorded as first_party facts; for each candidate it dispatches S1 to S3 for the model card and terms pages on the allowlist.
+C2 pre-classifies each candidate (origin, stage, capability tier, license) so the PR shows the expected tier; PRC-origin models are recorded as blocked without running S1 to S3.
+Opens one PR per week, Catalog update <ISO week>, grouping candidates and lifecycle changes. The sync never approves: the analyst merges candidates as candidate, or promotes them to approved for a route, which is the old Auto-Approved tab.
+Lifecycle changes on approved entries produce removal or migration execution cards ahead of end of life (control OC-3: model lifecycle tracking).
+Publishes catalog.json to the feed repo on every run: model IDs offered per hyperscaler, region and client platform, with lifecycle status, for the portal's route filter and rule R2.0; also runs a one-model live check on demand from C1.
+15.9 C9 Register view
+Purpose: A readable Google Sheet of the register for anyone at Docusign, generated from the repo and locked.
+Requirements:
+Regenerated by CI (I12) on every merge to register main, from the repo only; every tab carries a banner: generated from commit <sha>, do not edit, the repo is the policy of record.
+Locked: the sheet and every tab are protected so only I12 can edit; everyone else has view or comment access; no link sharing outside Docusign.
+Tabs mirror the current layout: approved entries, under review, Pre-GA, blocked, legacy and retired, platform profiles, reference architectures, criteria (rendered from the rules repo), and a change log rendered from Git history.
+A nightly integrity check compares the Sheet with the commit it names; any difference raises a drift alert and triggers regeneration.
+Replaces the maintained register Sheet at cutover; the older unreadable copy is retired.
+16. Programmatic access for consumers
+Consumers act on approvals by pulling signed files from the feed repo, verifying them, and applying them through their own change process; the pipeline never pushes to a consumer and consumers never write back.
+Feed contract
+Path
+Content
+Changes
+register.json
+Every approved entry: model ID, platform, route, status, scope, conditions, valid_until, entry_id
+Replaced on each publish
+changes/<sequence>.json
+One execution card per approved change
+Append-only; never edited
+schema/v<major>/
+JSON Schemas for both files
+New major version for breaking changes, kept alongside the old one for 90 days
+consumers/<consumer-id>/index.json
+Sequence numbers of cards addressed to that consumer
+Append-only
+
+Execution card
+One card per change and owner, readable in the status view and parseable by automation. Example for Amazon Ergo-1.0 on LLM Hub:
+{
+  "schema": "execution-card/v1",
+  "sequence": 1042,
+  "card_id": "ec-2026-12-0042",
+  "supersedes": null,
+  "issued_at": "2026-12-09T15:02:11Z",
+  "valid_until": "2027-06-07",
+  "owner": "llmhub-admins",
+  "action": "add",
+  "target": {"platform": "aws-bedrock", "route": "llmhub", "system": "litellm"},
+  "entry": {"entry_id": "ent-aws-bedrock-llmhub-amazon-ergo-1-0", "register_commit": "9f3c2e1"},
+  "config": {
+    "model_name": "amazon-ergo-1",
+    "litellm_params": {"model": "bedrock/us.amazon.ergo-1.0", "aws_region_name": "us-east-1"},
+    "guardrails": ["zscaler-default", "bedrock-guardrail-t2"],
+    "data_retention_mode": "none"
+  },
+  "preconditions": ["ZDR attestation attached to sub-task"],
+  "not_covered": ["Turbo mode (limited preview)", "Self-hosted weights"],
+  "verify": {"by": "C6", "check": "litellm.model_present_with_params"},
+  "rollback": {"action": "remove", "model_name": "amazon-ergo-1"},
+  "due": "2026-12-16",
+  "links": {"request": "AISEC-525", "sub_task": "AISEC-531"}
+}
+Config values above are illustrative; real cards are generated from the entry and the owner's platform profile.
+Consumer obligations
+Read with the consumer's own read identity; never with a shared token.
+Verify every file before use with gh attestation verify, pinned to the feed repository and to the signer workflow (the register repo's release workflow on protected main); a file signed by any other workflow fails, and fail closed if verification fails.
+Reject a card that is out of sequence, past valid_until, superseded, or addressed to another consumer.
+Apply through the consumer's own reviewed change process (for LLM Hub, a PR to the LiteLLM config repo, which is managed in Git); the approver of the model is never the executor of the change.
+Do not report back by writing anywhere; C6 confirms the change by reading live state. Transitioning the Jira sub-task is optional.
+Consumer onboarding
+The admin group raises a consumer-registration request naming owner, purpose, cards it will act on and its change process.
+AISec approves; C1 opens a PR adding consumers/<consumer-id>.yaml and the read identity is issued for the feed repo only.
+The consumer passes a contract test against fixture cards (valid, tampered, expired, out of sequence) before its first real card.
+Reader identities are reviewed quarterly and removed when unused for 90 days.
+17. Data schemas
+Four schemas, versioned in the register repo's schema/ directory and enforced by CI; a breaking change needs a new major version.
+Register entry
+One file per entry at entries/<platform>/<route>/<model-id>.yaml:
+entry_id: ent-aws-bedrock-llmhub-amazon-ergo-1-0   # stable, never reused
+model_id: us.amazon.ergo-1.0
+platform: aws-bedrock
+route: llmhub
+developer: {name: Amazon, hq: US}
+classification:
+  license: proprietary        # or an SPDX id for open weights
+  capability_tier: T2
+  stage: GA
+  hosting_tier: serverless-first-party
+decision:
+  status: approved            # candidate | approved | approved-with-conditions | review | blocked | legacy | retired
+  decided_by: addie.leung
+  decided_on: 2026-12-07
+  scope: {audience: internal, customer_data: false, employee_sensitive: false}
+  conditions: [zdr-attested, us-geo-profile-only]
+  not_covered: [turbo-mode, self-hosted-weights]
+evidence:
+  - fact: release_stage
+    value: GA
+    source_url: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html
+    source_tier: first_party
+attestation: {zdr: attested, last_attested: 2026-12-09, recheck_due: 2027-06-07}
+EvidenceFact
+Field
+Type
+Rule
+request_id
+string
+Request ticket key
+fact
+enum
+developer_hq, derivation, deployment_tier, license, terms_url, aup_url, capability_tier, release_stage, zdr_posture, eol_date, model_ids
+value
+string, boolean or list
+Typed per fact
+source_url
+URL
+Required; must be one C1 dispatched
+source_tier
+enum
+first_party, vendor_published, search_snippet (never accepted)
+quote
+string, ≤ 300 characters
+Must appear verbatim in the snapshot
+retrieved_at
+timestamp
+
+
+
+Audit record
+Field
+Meaning
+request, run_id, run_at
+Which request and run
+rules_version, register_commit
+What decided it
+intake_sha256
+Hash of the canonical intake
+requester_verdict_ignored
+Any verdict stripped from intake
+rule_results
+Each rule ID with its result
+outcome, decided_by
+Outcome, and system, a named person or break-glass
+conditions, tickets, card_ids
+What the decision produced
+recheck_due
+Next re-check date
+
+Execution card
+Fields as in the example under Programmatic access: schema, sequence, card_id, supersedes, issued_at, valid_until, owner, action (add, modify, remove), target, entry, config, preconditions, not_covered, verify, rollback, due, links. sequence is monotonic per feed; consumers reject anything at or below the last one applied.
+18. Machine workflows
+Eight workflows; each step names the identity that performs it, so an access review can trace every call.
+W1 Request and decision
+Requester submits Request a model (portal, Slack or API); C1 (I1) receives the event, sets received and computes the idempotency key.
+C1 validates intake and strips requester verdicts; missing fields → returned.
+C1 reads the register at the latest main SHA through I2; unreadable or older than 7 days → halted.
+C2 evaluates. No entry for the key → W2. Otherwise C1 posts the comment, sets fields and opens linked PLT or PUBSEC tickets.
+C1 commits the audit record to the protected audit branch through I2, and writes the issue property read by C7.
+W2 Evidence draft
+C1 builds source URLs from the allowlist and dispatches the evidence workflow through I2; the request shows drafting.
+S1 (I3) fetches those URLs and uploads snapshots with hashes.
+S2 (I4) extracts facts through LiteLLM and uploads them.
+S3 (I5) validates schema, quotes, URLs and source tiers.
+S4 (I10) opens a draft PR with the entry and S3's report; the analyst reviews and merges, and W1 re-runs.
+W3 Human decision
+Analyst (Tier 1) or AISec lead (Tier 2) transitions the request to Approved, Approved with conditions or Rejected, with conditions in a required field.
+C1 checks the actor's approver role; otherwise it reverts the transition and explains why.
+C1 opens the entry PR through I2; CI runs; a CODEOWNER other than the PR's approving actor merges.
+W4 Publish
+Merge to register main starts the release job (I6).
+It builds register.json and the new cards, signs them with attestations and commits them to the feed repo.
+C1 creates a Jira sub-task per card for the owning admin group, linked to the request.
+W5 Consumer execution
+The consumer (own reader identity) pulls new cards from its index.
+It verifies each file's attestation and rejects out-of-sequence, expired or superseded cards.
+It applies the change through its own reviewed process, or the admin applies it from the card view.
+W6 Verification and drift
+C6 (I7) runs after each new card and nightly; reads live state from LiteLLM and each platform adapter.
+It publishes a signed verification report; C1 marks the card verified and closes the sub-task, or keeps it open with the mismatch.
+Any live model with no approved entry raises drift to the owning admin group and AISec.
+W7 Lifecycle and platforms
+C1 runs a weekly scheduled trigger: entries within 30 days of recheck_due or provider EOL get a re-check request, which enters W1.
+New models announced for an approved platform create intake drafts; nothing is enabled until W1 to W6 complete.
+Platform baselines and consumer registrations follow W1 and W3 with their own request types.
+Version changes: a minor version of an approved model inherits its approval. A major version, or a change to the provider's safety documentation (system card or safety evaluations), opens a re-check request that runs the rules again.
+W8 Weekly catalog sync
+C8 (I8) reads each approved region's and platform's catalog through its API.
+It diffs the results against the register and classifies each change: new candidate, lifecycle change, retirement, or blocked origin.
+For each new candidate it dispatches S1 to S3 (W2 steps 2 to 4) with first-party URLs from the allowlist.
+S4 (I2) opens one weekly PR with all candidates, their expected tiers and validation reports, plus lifecycle changes.
+The analyst reviews the batch: merges candidates, promotes route pre-approvals, or sends items to review. Merge triggers W4, which publishes removal or migration cards for lifecycle changes.
+A request that later arrives for a promoted entry finds it in the portal picker and closes at Tier 0 if no use-case gate fires.
+19. Security requirements and threat model
+The pipeline reads attacker-controllable pages and publishes instructions that consumers execute, so the design stops injection and poisoning at the stage boundaries and protects the integrity of everything consumers act on.
+#
+Threat
+Entry point
+Control
+OWASP LLM Top 10 (2025)
+NIST AI RMF
+T1
+Injected instructions steer extraction
+Model cards, LICENSE files, vendor pages
+S1 and S2 hold no write credential; S3 validates deterministically; human review of every drafted entry; Zscaler at LiteLLM
+LLM01 Prompt Injection
+Manage
+T2
+Poisoned fact lowers risk
+Vendor-published sources, stale snippets
+Source tiers; one-way rule; quote must appear in snapshot; first-party sources for decision-critical facts
+LLM04 Data and Model Poisoning; LLM09 Misinformation
+Measure
+T3
+Data exfiltration through extraction
+S2 prompts
+S2 sees only public snapshots; egress only to LiteLLM; no company data reachable
+LLM02 Sensitive Information Disclosure
+Manage
+T4
+Excess authority
+Any identity
+Seven scoped identities; no production write credentials; humans merge Tier 1 and 2
+LLM06 Excessive Agency
+Govern
+T5
+Requester self-approves
+Intake fields
+Verdicts stripped; enums; approver role check
+LLM01 Prompt Injection
+Govern
+T6
+Register tampering
+Repo edits
+Branch protection, CODEOWNERS, signed commits; PR-only bot
+LLM03 Supply Chain
+Govern
+T7
+Tampered or forged execution card
+Feed repo, transit
+Attestations; consumers verify repo and workflow identity and fail closed; single writer
+LLM03 Supply Chain
+Manage
+T8
+Replayed, stale or misdirected card
+Feed
+Monotonic sequence, valid_until, supersedes, per-consumer index
+LLM05 Improper Output Handling
+Manage
+T9
+Consumer token leak
+Reader identity
+Read-only, feed repo only, no secrets or untrusted text in the feed, quarterly review
+LLM02 Sensitive Information Disclosure
+Govern
+T10
+Unapproved model served
+Manual change, platform default
+C6 drift detection; new-model default off on client platforms
+LLM03 Supply Chain
+Manage
+T11
+Silent degradation
+Dependency outage, 403, schema change
+Fail closed to halted; no partial verdict or card
+LLM05 Improper Output Handling
+Manage
+T12
+Rules change alters past decisions
+Rules PRs
+Replay suite blocks unapproved verdict changes
+LLM09 Misinformation
+Measure
+T13
+Runner compromise
+Private runners
+Fresh runner per job; separate extract and verify pools; network limited per pool; no shared secrets
+LLM03 Supply Chain
+Manage
+T14
+Administrator bypass
+GitHub organisation owners, Atlassian admins
+SIEM alerts on branch protection or ruleset changes, Forge app scope or deployment changes, and new GitHub App installations; changes need a change ticket; quarterly access review
+LLM03 Supply Chain
+Govern
+T15
+Compromised CI dependency
+Third-party actions and packages in the pipeline's own CI
+Actions pinned by commit SHA; dependency and secret scanning on both codebases; CODEOWNERS on workflow files; least-privilege workflow tokens
+LLM03 Supply Chain
+Manage
+T16
+Fetcher redirected off the allowlist
+HTTP redirects, DNS
+Redirects followed only to allowlisted hosts, at most three; private and link-local addresses refused
+LLM01 Prompt Injection
+Manage
+
+Mandatory requirements:
+Fail closed on every dependency and every verification.
+No stage holds untrusted content and a write credential together.
+The decision path and the feed read only the merged register.
+Every feed file is attested; consumers must verify before acting.
+No credential anywhere can write to LiteLLM or a client platform.
+Secrets live only in scoped Actions environments or Forge encrypted variables; 90-day rotation; none in code or logs.
+Every decision and change is a reviewed commit; audit records are append-only.
+Framework Alignment:
+ISO/IEC 42001: the pipeline is the operational control for AI supply; add it to the AIMS scope and Statement of Applicability, with the audit trail, attestations and test suites as evidence.
+NIST AI RMF: Govern (roles, two-person rules changes, consumer registration), Map (register), Measure (replay, red-team, verifier), Manage (fail closed, drift).
+OWASP Top 10 for LLM Applications 2025: as mapped above.
+NIST SSDF: protect code and releases from tampering (PS.1, PS.2) through branch protection and attestations; test executable code (PW.8) through the CI suites.
+20. Non-functional requirements
+Proposed targets, confirmed or adjusted during beta.
+Requirement
+Target
+Notes
+Design capacity
+100 requests and 200 catalog candidates a week
+Sizing assumption
+Tier 0 decision
+Within 10 minutes of submission
+Includes Forge event delivery of up to 3 minutes
+First comment on Tier 1 and Tier 2
+Within 10 minutes of submission
+
+
+Drafted entry (W2)
+Within 60 minutes
+
+
+Card verification
+Within 30 minutes of the card's verify run; nightly thereafter
+
+
+Weekly catalog sync
+Completes within 2 hours
+
+
+Availability
+Business hours; halts picked up the next business day; no request lost
+Every run is idempotent and can be replayed
+Forge limits
+Every invocation finishes within Forge's time limit
+Long work is dispatched and polled
+GitHub API
+Register read once per run, cached by commit SHA; under 20% of each app's rate limit
+
+
+Determinism
+100% identical verdicts on replay
+Gated by the replay suite
+
+21. Testing, operations and observability
+Four test suites gate every change to rules, templates, prompts, schemas or jobs; operations have a named owner and an on-call path for halts and drift.
+Test suites (register repo CI, every PR):
+Unit: every rule, outcome and tier boundary; snapshot tests for the comment and card renderers.
+Replay: every closed request re-evaluated from stored inputs; a changed verdict fails unless labelled rules-change and approved by the AISec lead.
+Red-team: poisoned model cards and LICENSE files, hidden instructions, false Cat-1 licences, false GA claims, requester verdicts, malformed facts; every case ends in rejection, quarantine or escalation.
+Consumer contract: fixture cards (valid, tampered, expired, out of sequence, superseded) that every consumer must handle correctly before onboarding, and that the publisher must keep passing.
+Metrics (shown on the C7 global page): requests by outcome and tier; time in each state and to first action per owner; cards issued, applied and verified; drift alerts; halts by cause; quarantined sources; human overrides of a computed tier.
+Alerts:
+Alert
+Condition
+Routed to
+Run halted
+Any halted state
+AISec ops on-call
+Injection suspected
+S3 marks a source injection_suspected
+AISec lead
+Drift
+Live model with no approved entry, or mismatch with a card
+Owning admin group, AISec
+Card overdue
+Not verified by its due date
+Owning admin group
+Attestation failure
+Release job cannot sign, or a consumer reports failed verification
+AISec ops on-call
+Stale register
+No successful register read for 24 hours
+AISec ops on-call
+
+Break-glass: The AISec lead can force an outcome through a dedicated transition with a required justification; it is recorded as decided_by: break-glass, listed in the weekly digest, and still produces a normal signed card. Nothing bypasses the feed.
+Ownership: AISec owns rules, register and feed; AISec engineering owns C1, C3 and C7; LLM Hub owns the private runner network setup and C6. Each has a named DRI and deputy before build starts.
+Logging: Forge app logs, the GitHub audit log for the register and feed repos, runner job logs and verifier reports go to SIEM.
+Incident runbook: AISec owns the runbook for a compromised release workflow or GitHub App key: revoke affected cards, rotate the key and the trust consumers verify against, and re-check cards issued since the last known-good release.
+Credential rotation: every 90-day credential (GitHub App keys, Forge deploy token, LiteLLM virtual key, verifier keys, consumer readers) is rotated automatically.
+On-call: halts and other on-call alerts are picked up the next business day.
+Environments: development (fixtures only), staging (a copy of the register, a test Jira project, a LiteLLM staging alias) and production, each with its own Jira project, register and feed repos, and secrets. Changes are promoted by CI only. Beta runs in production with the beta flag set, so proposals reflect real requests.
+Halt reasons and recovery: every replay is idempotent, so the same intake gives the same result.
+Halt
+Raised by
+Recovery
+Register unreadable or stale
+R0.3
+Restore access or merge the pending sync; replay
+Fact failed schema, source or quote check
+V1, V4
+Inspect S3's report; re-run W2 or draft the entry by hand; replay
+Outcome contradicts the register or labels
+V2, V3
+Correct the entry or rule by pull request; replay
+Extraction blocked by a guardrail
+S2
+Treat the source as suspect (SS1); the analyst drafts the entry by hand
+Signing or attestation failed
+Release job
+Fix the workflow and re-run; no card is published until it passes
+GitHub rate limit or Forge time limit
+C1
+Automatic retry with backoff, three attempts, then halt; replay
+
+Rollback: nothing is undone by deleting history.
+What went wrong
+Rollback
+Bad Forge deploy
+CI redeploys the previous release tag
+Bad rules package release
+The app pins the previous package version and redeploys
+Wrong decision-table row or entry
+Revert the pull request on register main; the release job republishes
+Wrong card already published
+A new card supersedes it, using the original card's rollback steps; the feed is append-only
+Wrong Sheet
+Regenerates from the repo on the next merge or nightly check
+
+
+22. Rollout
+We build the target state in parallel workstreams; the only gates are the register migration (everything reads it) and proof that consumers verify and C6 confirms before the first real card.
+Register and audit (C4). Backfill 11yy9… into YAML with stable entry_ids; fix duplicate and dangling references; retire 1dsoav…. Gate: every migrated entry matches its source row.
+Pipeline app and views (C1, C2, C7). Built against a fixture register. Gate: replay suite green on the seed corpus (AISEC-525, AISEC-524, AISEC-378, GSE-16763 and the decided rows).
+Evidence pipeline and catalog sync (C3, C8). Private runner pools and their network limits set up first; the first catalog PR backfills candidates for every hyperscaler region in use. Gate: red-team suite green against live extraction.
+Feed and consumers (C5). LLM Hub admins onboard first, then the Copilot platform admins; the two existing Copilot approvals migrate into the Copilot platform baseline. Gate: each consumer passes the contract test.
+Verifier (C6). One week in shadow mode to tune drift alerts. Gate: no unexplained drift for that week.
+Go-live: gates 1, 2 and 3 met, at least one consumer onboarded, verifier out of shadow mode. Go-live starts the beta phase below; the Glean approval agent is switched off the same day, and each segment moves to automatic decisions only when it graduates.
+Register migration
+The maintained register Sheet is migrated into the repo once, one pull request per tab, each reviewed by AISec.
+Sheet source
+Becomes
+Auto-Approved tab
+Entries with status approved, or approved-with-conditions where conditions are listed
+Legal & Security Review tab
+review for pending decisions; approved-with-conditions for recorded approvals
+Pre-GA Review tab
+review, with stage Pre-GA
+Blocked tab
+policy/blocked-developers.yaml (developer-level block list), plus blocked entries for listed models
+Legacy & Deprecation tab
+legacy or retired, with end-of-life dates
+REVIEWER TO CONFIRM notes
+R4.1 flags on the entry
+One row covering several versions
+One entry per model ID × platform × route
+Model card, AUP and terms links
+evidence items with a source tier
+ZDR columns
+attestation.zdr and card conditions
+Criteria & Methodology tab
+policy/criteria.md and the Rules catalogue
+Change Log tab
+The migration commit's description; history after that is Git
+
+Duplicate row numbers and broken cross-references are fixed during migration. Requests open in AISEC at cutover are re-run through the pipeline in beta mode, and the pipeline's comment supersedes the old agent's.
+23. Appendix
+Delivery plan
+Milestones
+Workstream
+Owner
+Depends on
+Exit criterion
+Register and audit, with migration
+AISec
+none
+Every migrated entry matches its source row
+Pipeline app, rules and status views
+AISec engineering
+Register schema
+Replay suite green on the seed corpus
+Evidence pipeline and catalog sync
+AISec engineering, LLM Hub
+Private runner pools
+Red-team suite green against live extraction
+Feed and consumers
+AISec, LLM Hub admins, platform admins
+Release job
+Each consumer passes the contract test
+Verifier
+LLM Hub, AISec
+Feed
+One week in shadow mode with no unexplained drift
+Intake portal and notifications
+AISec engineering
+Intake project decision
+Request a model live, with Slack notifications
+
+Dates and effort are set at kick-off, once owners are named.
+Cost drivers
+Item
+Driver
+Owner
+Extraction model usage
+Drafted entries and weekly candidates, through LiteLLM
+LLM Hub
+GitHub Actions minutes and runner capacity
+Fetch, validate, release, catalog sync, verifier
+AISec engineering, LLM Hub
+Jira Service Management agent licences
+Number of AISec reviewers
+AISec
+GitHub Enterprise Cloud
+Already in place; needed for private-repo attestations
+GitHub admin
+
+Risks and dependencies
+Risk
+Mitigation
+Owner
+Forge time or invocation limits
+Asynchronous dispatch and polling; long work in Actions
+AISec engineering
+No JSM agent licences or project decision
+Decide in the first week; fall back to AISEC as a service project
+AISec
+Private networking unavailable for GitHub-hosted runners on our plan or LLM Hub's cloud
+Fall back to ephemeral pods on LLM Hub's existing Kubernetes cluster; agree network rules before the evidence workstream starts
+LLM Hub
+Product Security threat-model turnaround
+Publish reference architectures early so most requests reuse one
+Product Security
+Copilot read credential needs enterprise owner
+Run Copilot in attested mode until a narrower credential exists
+GitHub admin
+
+Audit evidence pack
+For an ISO/IEC 42001 audit, AISec exports for any date range: register history (commits and pull request reviews), audit records, feed attestations, verifier reports, replay and red-team results for each rules version, beta measures, and the identity and access review records. Each export is generated from the repos and signed by CI.
+Communications and training
+Before beta: a short guide for requesters (how to request, what the six questions mean) and for reviewers (confirming, overriding, appeals), linked from the portal.
+Admins: a walkthrough of execution cards and the feed for LLM Hub and each platform admin group as they onboard.
+At beta start and at each graduation: an announcement in the beta Slack channel and to LLM Hub and platform admins.
+The Sheet view and the status pages are the standing reference; documentation lives in the register repo alongside the policy.
+Beta phase testing
+During beta the pipeline runs end to end but every outcome is a proposal that a person confirms or overrides; we measure agreement, and each route and tier graduates to automatic decisions only when it meets an agreed evidence bar.
+Why: It validates the approval control itself before anyone relies on it, gives Legal the examples it asked for (“How many examples do you need to feel comfortable”, Beta period tab), and produces the validation evidence ISO/IEC 42001 auditors will ask for.
+How beta changes the flow
+Step
+Production
+Beta
+Rules and comment
+Outcome posted
+Same logic; comment headed “Beta: proposed outcome”, as the 11 Nov plan proposed (logic unchanged, a confirmation step added)
+Tier 0
+Closes with no person
+Waits for an AISec confirmation
+Tier 1 and 2
+Analyst or lead decides
+Unchanged, and the decision is compared with the proposal
+Legal
+PLT review only when an LR trigger fires
+PLT review on every request in the Legal sample, including “no Legal review required”, so Legal can check the triggers too
+Execution cards
+Published on merge
+Published only after confirmation, marked "beta": true
+Verifier
+Closes cards, raises drift
+Runs, alerts go to AISec only
+
+Confirm or override
+C1 adds two transitions to beta requests: Confirm proposal and Override.
+Override requires the corrected outcome and one reason: rule wrong, evidence wrong, register wrong, intake wrong, or policy gap.
+Every override becomes a replay test case, and a fix (rule, register entry, intake form or prompt) goes through the normal PR process.
+Drafted register entries from C3 and C8 carry a per-fact check during beta: the analyst marks each fact correct or incorrect, which measures extraction accuracy.
+What we measure
+Measure
+Definition
+Why it matters
+Missed escalation
+Pipeline proposed a lower tier, or no Legal review, and the human escalated
+Safety: the measure that gates graduation
+Over-escalation
+Pipeline proposed a higher tier than the human chose
+Efficiency: tells us where rules are too strict
+Agreement rate
+Confirmations over all decisions, per route and tier
+Overall fit
+Legal trigger accuracy
+Legal agreed with the LR triggers fired and not fired
+Legal's own bar
+Extraction accuracy
+Facts marked correct over facts reviewed
+Quality of drafted entries
+Halt rate
+Halts over runs, by cause
+Reliability
+
+Graduation
+Each segment (route × tier, for example LLM Hub Tier 0) graduates on its own, by a reviewed PR that sets auto: true for that segment in the register's pipeline config, approved by the AISec lead and, for segments with Legal triggers, by Legal. This is the auto-approved tag the 11 Nov plan reserved for non-human identities.
+Proposed bar: zero missed escalations over n consecutive decisions in the segment, plus Legal sign-off where LR triggers apply. A standard rule of thumb for choosing n: with zero misses in n independent cases, the true miss rate is below about 3/n with 95% confidence. So 30 cases bound it under 10%, 60 under 5%, and 100 under 3%. We propose 30 for LLM Hub Tier 0 on already-approved model families and 60 for anything with Legal triggers; Legal sets the final numbers.
+Fallback: a missed escalation found after graduation returns that segment to beta automatically, and the AISec lead can return any segment to beta at any time.
+Participants and communication
+AISec confirms every proposal; Legal reviews its sample; LLM Hub and platform admins are told the process is in beta and that confirmations may add a day.
+Slack notifications for questions and comments on requests, per the GIO LLM Hub admin requirements, go to the beta channel.
+A weekly beta report on the C7 global page shows every measure per segment and which segments are ready to graduate.
+Open questions
+☐ Where does Request a model live (AISEC converted to a service project, GSE, or a new project), and do AISec reviewers have JSM agent licences? Legal's process assumes AISEC.
+☐ Can GitHub-hosted runners attach to LLM Hub's private network on our GitHub plan and LLM Hub's cloud (preferred), or do private runners run as ephemeral pods on LLM Hub's existing Kubernetes cluster? Who configures the network rules for the extract and verify pools?
+☐ Which read-only credential can C6 use for Copilot AI controls at the enterprise teams level, short of enterprise owner? Is the new-model default off, and has any organisation been delegated model decisions?
+☐ Retention for workflow artifacts, fetched page snapshots and audit records.
+☒ Beta parameters: sample sizes (proposed 30 and 60), whether non-human identities can submit during beta, and dates.
+☐ Which model backs the extraction alias (guardrail profile: Zscaler).
+☒ AISec analysts to be named.
+☒ PubSec service level.
+☒ Product Security turnaround for infrastructure reviews and reference architecture approvals.
+☐ PLT service level, approved-status name, and the Legal owner of the pre-approved AUP list.
+☐ Which Vertex and Azure catalog APIs and read roles list models per region for our tenancy.
+☐ Owner and day for the weekly catalog PR review.
+☐ Inventory of client platforms and their admin groups.
+☐ Due-date targets per owner group (placeholders: AISec 3 business days, Legal 5, PubSec/FedRAMP 5, admin groups 5, AISec ops 1).
+☐ Data Governance confirmation of the data classes proposed in the data flow table.
+☐ PubSec/FedRAMP criteria for any client platform route inside a FedRAMP or PubSec boundary, and their equivalents beyond Copilot's FedRAMP model policy.
+☐ Does Atlassian offer service accounts for the non-human submitters (IN-*), or do they need dedicated user accounts?
+☐ Turnaround for the AISec model scan sub-ticket.
+☐ Named owners, dates and effort for each delivery workstream.
+24. Sources
+Forge trigger module: Jira event triggers and filters.
+GitHub artifact attestations and actions/attest: Sigstore-backed signing, verification with gh attestation verify, Enterprise Cloud requirement for private repos.
+GitHub Copilot policies, automatic enablement and AI controls REST API: policy layering, new-model default, read endpoints.
+Prototype: rules, comment template, status rail, red-team case, execution cards.
+Model register Sheet 11yy9ya3Qeijjfpa7Dhyl4y3DDKMQSTZVJBnWq6fCpFE, read 2026-12-08; Jira AISEC-525, AISEC-524, AISEC-378, GSE-16763.
+Amazon Bedrock ListFoundationModels: model IDs and lifecycle status with legacy and end-of-life dates.
+Jira Service Management forms: conditional logic, validation, linked Jira fields; JSDCLOUD-19271: portal create-screen panel limitation.
+
