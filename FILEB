@@ -1,0 +1,74 @@
+Legal review request for PT use of Amazon Ergo Model in self-hosted in GCP - Model Approval Agent
+
+
+
+
+Description
+
+Summary: Legal review — Amazon Ergo (open weights, self-hosted): licence and AUP for internal coding use
+Project: PLT · Labels: model-approval, legal-review · Links: AIsec ticket link TBD
+
+Decision requested
+Internal use vs MaaS. A separate Amazon agreement is required only for a Model-as-a-Service business above US$20M group revenue; Amazon states MaaS providers need none for internal use. Docusign exceeds the revenue threshold. Is internal coding assistance "internal use", so no agreement is needed?
+
+Licence. Not on the pre-approved OSS list. Acceptable for internal self-hosted use? Any attribution, copyleft or output-ownership obligation affecting generated code?
+
+AUP (Exhibit A to the same licence). Permits code generation? Any obligations requiring action from us?
+
+Request
+Field
+
+Value
+
+Model
+
+Amazon Ergo, BF16 checkpoint (Amazon-FMR/Ergo-bf16); Amazon FMR, released 1 Dec 2026
+
+Licence
+
+Amazon Ergo Open-Weights License, effective 1 Dec 2026
+
+Deployment
+
+Self-hosted open weights on Docusign-run Google Cloud compute. Not Bedrock, so AWS Customer Agreement and Service Terms are out of scope
+
+Use
+
+Internal coding assistance for P&T engineers; employees only, not customer-facing
+
+Data
+
+Internal business data and source code. No customer data, no employee sensitive PII
+
+Human in the loop
+
+Yes — an engineer reviews all generated code (currently)
+
+Documents
+The licence and AUP are one document, so this is a single review.
+
+Amazon Ergo Open-Weights License, AUP at Exhibit A (6.42 kB) — governing document: LICENSE.md · Amazon-FMR/Ergo at main 
+
+AWS copy of the same licence: Amazon Ergo License FAQs - Amazon Bedrock 
+
+Amazon's FAQs, updated 2 Dec 2026: https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0-license.md
+
+Model card for the checkpoint: Amazon-FMR/Ergo-bf16 · Hugging Face 
+
+Clauses likely to matter
+Separate agreement: only for MaaS (customer access to inference or fine-tuning via API or hosted endpoint) above US$20M revenue. Our endpoint serves employees.
+
+Liability and indemnity: liability disclaimed; Amazon's IP indemnity for outputs applies on Bedrock only, so none on this route.
+
+Contracting entity: Amazon Media EU S.à r.l. for EEA, Swiss and UK licensees; Amazon.com. Spend less. Smile more.  Services LLC elsewhere.
+
+Obligations on us: include the licence in copies; comply with the AUP; no reverse engineering of training data; no fine-tuning that circumvents safety alignment; operator responsible for testing and guardrails when self-hosting.
+
+EU AI Act: the AUP states Ergo is not intended for prohibited practices or Article 6 high-risk uses. Internal coding is not expected to be high-risk — please confirm.
+
+Scope
+Covered: self-hosted Ergo weights on Docusign compute for internal P&T coding.
+New review required for: customer-facing use, customer data, fine-tuning, redistribution, use via Bedrock or another hosted service, or any new licence or AUP version.
+
+In parallel
+Infrastructure threat model (Product Security) and model artifact scan (AISec), both required before approval. Security decision: Tier 2, AISec lead.
